@@ -1,0 +1,377 @@
+function qs(id) {
+  return document.getElementById(id);
+}
+
+function fmtSeconds(value) {
+  if (value === null || value === undefined) return "—";
+  const sign = value >= 0 ? "" : "−";
+  const v = Math.abs(value);
+  if (v >= 3600) return `${sign}${(v / 3600).toFixed(2)} h`;
+  if (v >= 60) return `${sign}${(v / 60).toFixed(1)} min`;
+  return `${sign}${v.toFixed(0)} s`;
+}
+
+function safeText(value) {
+  if (value === null || value === undefined) return "";
+  return String(value);
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const msg = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${msg}`);
+  }
+  return res.json();
+}
+
+function setOptions(selectEl, options, { valueKey, labelKey, placeholder } = {}) {
+  selectEl.innerHTML = "";
+  if (placeholder) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = placeholder;
+    selectEl.appendChild(opt);
+  }
+  for (const o of options) {
+    const opt = document.createElement("option");
+    opt.value = o[valueKey];
+    opt.textContent = o[labelKey];
+    selectEl.appendChild(opt);
+  }
+}
+
+function renderOverall(overall) {
+  const grid = qs("overallGrid");
+  grid.innerHTML = "";
+
+  const absP90 = overall?.abs_percentiles_seconds?.p90 ?? null;
+  const absP95 = overall?.abs_percentiles_seconds?.p95 ?? null;
+
+  const items = [
+    { label: "Samples", value: overall?.count ?? 0, raw: true },
+    { label: "Bias (mean)", value: fmtSeconds(overall?.bias_mean_seconds) },
+    { label: "MAE", value: fmtSeconds(overall?.mae_seconds) },
+    { label: "RMSE", value: fmtSeconds(overall?.rmse_seconds) },
+    { label: "Median", value: fmtSeconds(overall?.median_seconds) },
+    { label: "Abs P90", value: fmtSeconds(absP90) },
+    { label: "Abs P95", value: fmtSeconds(absP95) },
+    { label: "Range", value: overall?.count ? `${fmtSeconds(overall.min_seconds)} … ${fmtSeconds(overall.max_seconds)}` : "—" },
+  ];
+
+  for (const it of items) {
+    const div = document.createElement("div");
+    div.className = "metric";
+    div.innerHTML = `<div class="label">${it.label}</div><div class="value">${it.raw ? safeText(it.value) : it.value}</div>`;
+    grid.appendChild(div);
+  }
+}
+
+function renderTable(containerEl, rows, columns) {
+  if (!rows || rows.length === 0) {
+    containerEl.innerHTML = "<p class='hint'>No data.</p>";
+    return;
+  }
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const trh = document.createElement("tr");
+  for (const c of columns) {
+    const th = document.createElement("th");
+    th.textContent = c.label;
+    trh.appendChild(th);
+  }
+  thead.appendChild(trh);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    for (const c of columns) {
+      const td = document.createElement("td");
+      td.textContent = c.render(r);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  containerEl.innerHTML = "";
+  containerEl.appendChild(table);
+}
+
+function renderTimeseries(points) {
+  const svg = qs("tsChart");
+  svg.innerHTML = "";
+  const width = 900;
+  const height = 240;
+  const padX = 24;
+  const padY = 20;
+
+  if (!points || points.length < 2) {
+    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    text.setAttribute("x", "20");
+    text.setAttribute("y", "120");
+    text.setAttribute("fill", "rgba(148, 163, 184, 0.9)");
+    text.textContent = "Not enough points to render.";
+    svg.appendChild(text);
+    return;
+  }
+
+  const xs = points.map((p) => new Date(p.arrived_at).getTime());
+  const ys = points.map((p) => p.error_seconds);
+
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+
+  const xScale = (x) => {
+    if (maxX === minX) return padX;
+    return padX + ((x - minX) / (maxX - minX)) * (width - 2 * padX);
+  };
+  const yScale = (y) => {
+    if (maxY === minY) return height / 2;
+    return padY + (1 - (y - minY) / (maxY - minY)) * (height - 2 * padY);
+  };
+
+  // baseline y=0
+  const y0 = yScale(0);
+  const axis = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  axis.setAttribute("x1", "0");
+  axis.setAttribute("x2", String(width));
+  axis.setAttribute("y1", String(y0));
+  axis.setAttribute("y2", String(y0));
+  axis.setAttribute("stroke", "rgba(148, 163, 184, 0.35)");
+  axis.setAttribute("stroke-width", "1");
+  svg.appendChild(axis);
+
+  const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+  const pts = xs.map((x, i) => `${xScale(x).toFixed(1)},${yScale(ys[i]).toFixed(1)}`).join(" ");
+  poly.setAttribute("points", pts);
+  poly.setAttribute("fill", "none");
+  poly.setAttribute("stroke", "rgba(96, 165, 250, 0.95)");
+  poly.setAttribute("stroke-width", "2");
+  svg.appendChild(poly);
+
+  const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  label.setAttribute("x", "12");
+  label.setAttribute("y", "16");
+  label.setAttribute("fill", "rgba(148, 163, 184, 0.9)");
+  label.textContent = `error range: ${fmtSeconds(minY)} … ${fmtSeconds(maxY)}`;
+  svg.appendChild(label);
+}
+
+function renderTransferRisk(data) {
+  const grid = qs("transferGrid");
+  grid.innerHTML = "";
+
+  const missProb = data?.miss_probability;
+  const riskScore = data?.risk_score;
+  const expWait = data?.expected_additional_wait_seconds;
+  const buffer = data?.buffer_seconds;
+  const samples = data?.samples ?? 0;
+
+  const items = [
+    { label: "Samples", value: samples, raw: true },
+    { label: "Buffer", value: fmtSeconds(buffer) },
+    { label: "Miss probability", value: missProb === null || missProb === undefined ? "—" : `${(missProb * 100).toFixed(1)}%` },
+    { label: "Risk score", value: riskScore === null || riskScore === undefined ? "—" : `${riskScore.toFixed(1)}` },
+    { label: "Expected extra wait", value: expWait === null || expWait === undefined ? "—" : fmtSeconds(expWait) },
+  ];
+
+  for (const it of items) {
+    const div = document.createElement("div");
+    div.className = "metric";
+    div.innerHTML = `<div class="label">${it.label}</div><div class="value">${it.raw ? safeText(it.value) : it.value}</div>`;
+    grid.appendChild(div);
+  }
+
+  const recEl = qs("transferRecommendations");
+  const recs = data?.recommended_buffer_seconds ?? [];
+  const notes = data?.notes ?? [];
+
+  let html = "";
+  if (recs.length) {
+    html += "<p class='hint'><strong>Recommended minimum buffer</strong> (seconds) to keep miss probability under target:</p>";
+    html += "<table><thead><tr><th>Target miss</th><th>Min buffer</th></tr></thead><tbody>";
+    for (const r of recs) {
+      html += `<tr><td>${(r.target_miss_probability * 100).toFixed(0)}%</td><td>${fmtSeconds(r.recommended_min_buffer_seconds)}</td></tr>`;
+    }
+    html += "</tbody></table>";
+  }
+  if (notes.length) {
+    html += "<p class='hint'><strong>Notes</strong>: " + notes.map((n) => safeText(n)).join(" ") + "</p>";
+  }
+  recEl.innerHTML = html || "<p class='hint'>No transfer risk data.</p>";
+}
+
+async function loadRoutes({ refresh }) {
+  const city = qs("cityInput").value.trim();
+  const url = new URL("/bus/routes", window.location.origin);
+  if (city) url.searchParams.set("city", city);
+  if (refresh) url.searchParams.set("refresh", "true");
+  const data = await fetchJson(url.toString());
+
+  const routes = data.routes.map((r) => ({
+    route_uid: r.route_uid,
+    label: `${safeText(r.route_name_zh || r.route_id || r.route_uid)} (${safeText(r.route_uid)})`,
+  }));
+  setOptions(qs("routeSelect"), routes, { valueKey: "route_uid", labelKey: "label" });
+}
+
+async function loadStops({ refresh }) {
+  const city = qs("cityInput").value.trim();
+  const routeId = qs("routeSelect").value;
+  if (!routeId) return;
+
+  const url = new URL("/bus/stops", window.location.origin);
+  url.searchParams.set("route_id", routeId);
+  if (city) url.searchParams.set("city", city);
+  if (refresh) url.searchParams.set("refresh", "true");
+  const data = await fetchJson(url.toString());
+
+  const stops = data.stops.map((s) => ({
+    stop_uid: s.stop_uid,
+    label: `${safeText(s.stop_name_zh || s.stop_id || s.stop_uid)} [D${safeText(s.direction)} #${safeText(s.stop_sequence)}]`,
+  }));
+  setOptions(qs("stopSelect"), stops, { valueKey: "stop_uid", labelKey: "label", placeholder: "All stops" });
+}
+
+function initDateRange() {
+  const end = new Date();
+  const start = new Date(end.getTime() - 24 * 3600 * 1000);
+
+  const toLocalInput = (d) => {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  qs("startInput").value = toLocalInput(start);
+  qs("endInput").value = toLocalInput(end);
+}
+
+async function loadMetrics() {
+  const city = qs("cityInput").value.trim();
+  const routeId = qs("routeSelect").value;
+  const stopId = qs("stopSelect").value;
+  const start = qs("startInput").value;
+  const end = qs("endInput").value;
+  const horizon = qs("horizonInput").value;
+
+  if (!routeId) throw new Error("Select a route first.");
+  if (!start || !end) throw new Error("Provide start/end.");
+
+  const url = new URL("/eta/metrics", window.location.origin);
+  url.searchParams.set("route_id", routeId);
+  url.searchParams.set("start", start);
+  url.searchParams.set("end", end);
+  if (city) url.searchParams.set("city", city);
+  if (stopId) url.searchParams.set("stop_id", stopId);
+  if (horizon) url.searchParams.set("horizon_seconds", horizon);
+
+  const data = await fetchJson(url.toString());
+  renderOverall(data.overall);
+  renderTimeseries(data.timeseries);
+
+  renderTable(
+    qs("bucketTable"),
+    data.by_time_bucket,
+    [
+      { label: "Bucket", render: (r) => r.bucket },
+      { label: "Samples", render: (r) => String(r.metrics.count) },
+      { label: "Bias", render: (r) => fmtSeconds(r.metrics.bias_mean_seconds) },
+      { label: "MAE", render: (r) => fmtSeconds(r.metrics.mae_seconds) },
+      { label: "Abs P90", render: (r) => fmtSeconds(r.metrics.abs_percentiles_seconds?.p90 ?? null) },
+    ]
+  );
+
+  renderTable(
+    qs("stopTable"),
+    data.by_stop.slice(0, 40),
+    [
+      { label: "Stop", render: (r) => safeText(r.stop_name_zh || r.stop_uid) },
+      { label: "Samples", render: (r) => String(r.metrics.count) },
+      { label: "Bias", render: (r) => fmtSeconds(r.metrics.bias_mean_seconds) },
+      { label: "MAE", render: (r) => fmtSeconds(r.metrics.mae_seconds) },
+      { label: "Abs P90", render: (r) => fmtSeconds(r.metrics.abs_percentiles_seconds?.p90 ?? null) },
+    ]
+  );
+}
+
+async function loadTransferRisk() {
+  const city = qs("cityInput").value.trim();
+  const routeId = qs("routeSelect").value;
+  const stopId = qs("stopSelect").value;
+  const start = qs("startInput").value;
+  const end = qs("endInput").value;
+  const horizon = qs("horizonInput").value;
+
+  const bufferMin = Number(qs("bufferMinutesInput").value);
+  const headwayMin = Number(qs("headwayMinutesInput").value);
+
+  if (!routeId) throw new Error("Select a route first.");
+  if (!stopId) throw new Error("Select a specific stop for transfer risk.");
+  if (!start || !end) throw new Error("Provide start/end.");
+  if (Number.isNaN(bufferMin)) throw new Error("Invalid buffer minutes.");
+  if (Number.isNaN(headwayMin)) throw new Error("Invalid headway minutes.");
+
+  const url = new URL("/transfer/risk", window.location.origin);
+  url.searchParams.set("route_id", routeId);
+  url.searchParams.set("stop_id", stopId);
+  url.searchParams.set("start", start);
+  url.searchParams.set("end", end);
+  url.searchParams.set("buffer_seconds", String(bufferMin * 60));
+  url.searchParams.set("headway_seconds", String(headwayMin * 60));
+  if (city) url.searchParams.set("city", city);
+  if (horizon) url.searchParams.set("horizon_seconds", horizon);
+
+  const data = await fetchJson(url.toString());
+  renderTransferRisk(data);
+}
+
+async function main() {
+  initDateRange();
+  await loadRoutes({ refresh: false });
+  await loadStops({ refresh: false });
+
+  qs("routeSelect").addEventListener("change", async () => {
+    try {
+      await loadStops({ refresh: false });
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("refreshRoutesBtn").addEventListener("click", async () => {
+    try {
+      await loadRoutes({ refresh: true });
+      await loadStops({ refresh: false });
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("loadBtn").addEventListener("click", async () => {
+    try {
+      await loadMetrics();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("transferBtn").addEventListener("click", async () => {
+    try {
+      await loadTransferRisk();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+}
+
+main().catch((e) => {
+  console.error(e);
+  alert(e.message || String(e));
+});

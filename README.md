@@ -1,0 +1,80 @@
+# CommuteReliability (MVP Phase 1)
+
+CommuteReliability is a multi-modal commute reliability analytics app focused on explainable, baseline statistics first (no ML in the MVP).
+
+This Phase 1 MVP provides:
+- TDX bus client (routes, stops-of-route, ETA snapshots)
+- On-disk time-window storage (SQLite)
+- ETA accuracy analytics (bias/error by route/stop/time buckets)
+- FastAPI endpoints + minimal dashboard
+
+## Prerequisites
+
+- Python 3.10+
+- TDX API credentials (client credentials grant)
+
+## Setup
+
+1) Create a virtualenv and install dependencies:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+2) Configure environment variables:
+
+```bash
+cp .env.example .env
+```
+
+Set `TDX_CLIENT_ID` and `TDX_CLIENT_SECRET`.
+
+3) (Optional) Adjust runtime config in `configs/default.yaml`.
+
+## Run the API + Dashboard
+
+```bash
+uvicorn commute_reliability.api.main:app --reload
+```
+
+Open:
+- Dashboard: `http://127.0.0.1:8000/`
+- OpenAPI: `http://127.0.0.1:8000/docs`
+
+## Collect ETA Snapshots (for analytics)
+
+The analytics endpoints require stored ETA observations.
+
+Example (poll a route for 30 minutes):
+
+```bash
+python -m commute_reliability.ingestion.poll_eta --route-id <RouteUID> --minutes 30
+```
+
+## ETA Accuracy Method (Baseline Proxy)
+
+This MVP infers "arrival events" from ETA snapshots:
+- An arrival event is detected when `EstimateTime <= analytics.arrival_detection_eta_seconds`.
+- Accuracy is evaluated at a fixed look-back horizon (default `analytics.evaluation_horizon_seconds`), using the closest snapshot within `analytics.evaluation_horizon_tolerance_seconds`.
+
+All thresholds and time windows live in `configs/default.yaml`.
+
+## Transfer Risk Method (Baseline Proxy)
+
+This MVP defines bus→metro transfer miss risk using historical ETA error samples:
+- `error_seconds = predicted_arrival_time - inferred_arrival_time`
+- `buffer_seconds` is the slack between your planned connection departure and the predicted bus arrival (+ walking + station buffer)
+- Miss probability is computed as `P(error_seconds < -buffer_seconds)`
+
+Endpoint: `GET /transfer/risk`
+
+## Project Layout (Layered)
+
+- `src/commute_reliability/ingestion/`: TDX clients + snapshot collection
+- `src/commute_reliability/preprocessing/`: event extraction / cleaning
+- `src/commute_reliability/analytics/`: baseline metrics and scoring
+- `src/commute_reliability/api/`: FastAPI routers
+- `web/`: minimal dashboard (static)
+- `configs/`: YAML configs (all thresholds, windows, weights)

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CommuteReliability — ETA Accuracy</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <div>
+          <h1>CommuteReliability</h1>
+          <p class="subtitle">Bus ETA accuracy (baseline proxy, no ML)</p>
+        </div>
+        <div class="badge">MVP Phase 1</div>
+      </header>
+
+      <section class="card">
+        <h2>Query</h2>
+        <div class="grid">
+          <label>
+            City
+            <input id="cityInput" type="text" placeholder="Taipei" />
+          </label>
+
+          <label>
+            Route
+            <select id="routeSelect"></select>
+          </label>
+
+          <label>
+            Stop (optional)
+            <select id="stopSelect">
+              <option value="">All stops</option>
+            </select>
+          </label>
+
+          <label>
+            Start (local)
+            <input id="startInput" type="datetime-local" />
+          </label>
+
+          <label>
+            End (local)
+            <input id="endInput" type="datetime-local" />
+          </label>
+
+          <label>
+            Horizon (sec)
+            <input
+              id="horizonInput"
+              type="number"
+              min="0"
+              max="3600"
+              step="60"
+              placeholder="Use server default"
+            />
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="refreshRoutesBtn" class="secondary">Refresh routes</button>
+          <button id="loadBtn">Load metrics</button>
+        </div>
+
+        <p class="hint">
+          You need ETA snapshots in SQLite first. Use <code>python -m commute_reliability.ingestion.poll_eta</code>.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>Overall</h2>
+        <div id="overallGrid" class="metrics"></div>
+        <p class="hint">
+          Error = predicted arrival time − inferred arrival time (seconds). Positive means ETA was late (over-estimated), negative means ETA was early (under-estimated).
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>Time Series (per inferred arrival)</h2>
+        <div class="chart-wrap">
+          <svg id="tsChart" viewBox="0 0 900 240" preserveAspectRatio="none"></svg>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Transfer Risk (Bus → Metro)</h2>
+        <div class="grid">
+          <label>
+            Transfer buffer (min)
+            <input id="bufferMinutesInput" type="number" min="-60" max="120" step="1" value="5" />
+          </label>
+          <label>
+            Metro headway (min)
+            <input id="headwayMinutesInput" type="number" min="0" max="60" step="1" value="4" />
+          </label>
+          <label>
+            Notes
+            <input id="transferNote" type="text" value="Uses historical ETA error distribution" disabled />
+          </label>
+        </div>
+        <div class="actions">
+          <button id="transferBtn" class="secondary">Compute transfer risk</button>
+        </div>
+        <div id="transferGrid" class="metrics"></div>
+        <div id="transferRecommendations"></div>
+      </section>
+
+      <section class="card">
+        <h2>By Time Bucket</h2>
+        <div id="bucketTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>By Stop</h2>
+        <div id="stopTable"></div>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

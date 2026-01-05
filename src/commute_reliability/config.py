@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field
+
+
+class AppConfig(BaseModel):
+    name: str = "CommuteReliability"
+    timezone: str = "Asia/Taipei"
+
+
+class LoggingConfig(BaseModel):
+    level: str = "INFO"
+    format: str = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+    file_path: str = "data/logs/app.log"
+
+
+class TdxConfig(BaseModel):
+    base_url: str = "https://tdx.transportdata.tw"
+    auth_url: str = (
+        "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token"
+    )
+    default_city: str = "Taipei"
+    client_id_env: str = "TDX_CLIENT_ID"
+    client_secret_env: str = "TDX_CLIENT_SECRET"
+    request_timeout_seconds: float = 20.0
+    max_retries: int = 3
+    retry_backoff_seconds: float = 1.0
+    odata_top: int = 5000
+
+
+class StorageConfig(BaseModel):
+    sqlite_path: str = "data/commute_reliability.sqlite3"
+
+
+class CacheConfig(BaseModel):
+    routes_ttl_seconds: int = 60 * 60 * 24
+    route_stops_ttl_seconds: int = 60 * 60 * 24
+
+
+class IngestionConfig(BaseModel):
+    eta_snapshot_interval_seconds: int = 30
+    retention_days: int = 14
+
+
+class PeakWindow(BaseModel):
+    name: str
+    start: str = Field(description="Local time, HH:MM")
+    end: str = Field(description="Local time, HH:MM")
+
+
+class AnalyticsConfig(BaseModel):
+    arrival_detection_eta_seconds: int = 30
+    arrival_lookback_minutes: int = 30
+    min_seconds_between_arrivals: int = 120
+    final_prediction_max_age_seconds: int = 600
+    evaluation_horizon_seconds: int = 300
+    evaluation_horizon_tolerance_seconds: int = 60
+    valid_stop_statuses_for_arrival: list[int] = Field(default_factory=lambda: [0])
+    valid_stop_statuses_for_prediction: list[int] = Field(default_factory=lambda: [0])
+    peak_windows: list[PeakWindow] = Field(default_factory=list)
+    percentiles: list[int] = Field(default_factory=lambda: [50, 90, 95])
+
+
+class TransferRiskConfig(BaseModel):
+    default_walking_seconds: int = 300
+    default_platform_buffer_seconds: int = 60
+    default_headway_seconds: int = 240
+    min_samples: int = 30
+    risk_score_scale: int = 100
+    buffer_targets_miss_probability: list[float] = Field(default_factory=lambda: [0.2, 0.1, 0.05])
+
+
+class Settings(BaseModel):
+    app: AppConfig = Field(default_factory=AppConfig)
+    logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    tdx: TdxConfig = Field(default_factory=TdxConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
+    cache: CacheConfig = Field(default_factory=CacheConfig)
+    ingestion: IngestionConfig = Field(default_factory=IngestionConfig)
+    analytics: AnalyticsConfig = Field(default_factory=AnalyticsConfig)
+    transfer_risk: TransferRiskConfig = Field(default_factory=TransferRiskConfig)
+
+
+def load_settings(config_path: str | Path | None = None) -> Settings:
+    path = Path(
+        config_path
+        or os.getenv("COMMUTE_REL_CONFIG")
+        or Path("configs") / "default.yaml"
+    )
+    if not path.exists():
+        raise FileNotFoundError(f"Config not found: {path}")
+
+    raw: dict[str, Any]
+    with path.open("r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f) or {}
+
+    return Settings.model_validate(raw)
+
+
+def get_tdx_credentials(settings: Settings) -> tuple[str, str]:
+    client_id = os.getenv(settings.tdx.client_id_env, "").strip()
+    client_secret = os.getenv(settings.tdx.client_secret_env, "").strip()
+    if not client_id or not client_secret:
+        raise RuntimeError(
+            "Missing TDX credentials. Set environment variables "
+            f"{settings.tdx.client_id_env} and {settings.tdx.client_secret_env}."
+        )
+    return client_id, client_secret

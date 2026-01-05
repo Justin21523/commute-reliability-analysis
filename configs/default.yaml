@@ -1,0 +1,56 @@
+app:
+  name: CommuteReliability
+  timezone: Asia/Taipei
+
+logging:
+  level: INFO
+  format: "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+  file_path: data/logs/app.log
+
+tdx:
+  base_url: "https://tdx.transportdata.tw"
+  auth_url: "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token"
+  default_city: Taipei
+  client_id_env: TDX_CLIENT_ID
+  client_secret_env: TDX_CLIENT_SECRET
+  request_timeout_seconds: 20
+  max_retries: 3
+  retry_backoff_seconds: 1.0
+  odata_top: 5000
+
+storage:
+  sqlite_path: data/commute_reliability.sqlite3
+
+cache:
+  routes_ttl_seconds: 86400
+  route_stops_ttl_seconds: 86400
+
+ingestion:
+  eta_snapshot_interval_seconds: 30
+  retention_days: 14
+
+analytics:
+  arrival_detection_eta_seconds: 30
+  arrival_lookback_minutes: 30
+  min_seconds_between_arrivals: 120
+  final_prediction_max_age_seconds: 600
+  evaluation_horizon_seconds: 300
+  evaluation_horizon_tolerance_seconds: 60
+  valid_stop_statuses_for_arrival: [0]
+  valid_stop_statuses_for_prediction: [0]
+  peak_windows:
+    - name: PeakAM
+      start: "07:00"
+      end: "10:00"
+    - name: PeakPM
+      start: "17:00"
+      end: "20:00"
+  percentiles: [50, 90, 95]
+
+transfer_risk:
+  default_walking_seconds: 300
+  default_platform_buffer_seconds: 60
+  default_headway_seconds: 240
+  min_samples: 30
+  risk_score_scale: 100
+  buffer_targets_miss_probability: [0.2, 0.1, 0.05]
