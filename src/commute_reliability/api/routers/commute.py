@@ -93,7 +93,7 @@ def commute_candidate_recommendations(
         raise HTTPException(status_code=400, detail=str(e)) from e
 
     candidate_plans = []
-    for k in ("bus_direct", "bus_to_metro"):
+    for k in ("bus_direct", "bus_to_metro", "bus_to_bus"):
         candidate_plans.extend(candidates.get(k) or [])
     try:
         validated = [CommutePlan.model_validate(p) for p in candidate_plans]

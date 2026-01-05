@@ -145,6 +145,11 @@ Endpoints:
 - `GET /cache/status` (inspect cache row counts)
 - `GET /metro/stations` (list/refresh station metadata)
 
+Candidate types currently generated:
+- `bus_direct` (no transfers)
+- `bus_to_bus` (one bus transfer)
+- `bus_to_metro` (bus access leg to a metro station; partial commute placeholder)
+
 ## Project Layout (Layered)
 
 - `src/commute_reliability/ingestion/`: TDX clients + snapshot collection

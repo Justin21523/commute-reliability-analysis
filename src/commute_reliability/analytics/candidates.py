@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from commute_reliability.config import CommuteLeg, CommutePlan, Settings
 from commute_reliability.storage.sqlite import SQLiteStore
@@ -51,29 +51,71 @@ class _StopSpatialIndex:
     cells: dict[tuple[int, int], list[_RouteStopRow]]
 
 
+def _to_route_stop_row(r: dict[str, Any]) -> _RouteStopRow | None:
+    lat = _as_float(r.get("latitude"))
+    lon = _as_float(r.get("longitude"))
+    if lat is None or lon is None:
+        return None
+    route_uid = str(r.get("route_uid") or "")
+    stop_uid = str(r.get("stop_uid") or "")
+    if not route_uid or not stop_uid:
+        return None
+    return _RouteStopRow(
+        route_uid=route_uid,
+        direction=int(r.get("direction") or 0),
+        stop_uid=stop_uid,
+        stop_name_zh=r.get("stop_name_zh"),
+        stop_sequence=(int(r["stop_sequence"]) if r.get("stop_sequence") is not None else None),
+        lat=lat,
+        lon=lon,
+    )
+
+
 def _build_stop_index(rows: list[dict[str, Any]], *, cell_size_deg: float) -> _StopSpatialIndex:
     cells: dict[tuple[int, int], list[_RouteStopRow]] = {}
     for r in rows:
-        lat = _as_float(r.get("latitude"))
-        lon = _as_float(r.get("longitude"))
-        if lat is None or lon is None:
+        row = _to_route_stop_row(r)
+        if row is None:
             continue
-        route_uid = str(r.get("route_uid") or "")
-        stop_uid = str(r.get("stop_uid") or "")
-        if not route_uid or not stop_uid:
-            continue
-        row = _RouteStopRow(
-            route_uid=route_uid,
-            direction=int(r.get("direction") or 0),
-            stop_uid=stop_uid,
-            stop_name_zh=r.get("stop_name_zh"),
-            stop_sequence=(int(r["stop_sequence"]) if r.get("stop_sequence") is not None else None),
-            lat=lat,
-            lon=lon,
-        )
-        key = (int(lat / cell_size_deg), int(lon / cell_size_deg))
+        key = (int(row.lat / cell_size_deg), int(row.lon / cell_size_deg))
         cells.setdefault(key, []).append(row)
     return _StopSpatialIndex(cell_size_deg=cell_size_deg, cells=cells)
+
+
+def _build_route_dir_map(rows: list[dict[str, Any]]) -> dict[tuple[str, int], list[_RouteStopRow]]:
+    out: dict[tuple[str, int], list[_RouteStopRow]] = {}
+    for r in rows:
+        row = _to_route_stop_row(r)
+        if row is None:
+            continue
+        out.setdefault((row.route_uid, row.direction), []).append(row)
+    for k, lst in out.items():
+        lst.sort(key=lambda s: (s.stop_sequence is None, s.stop_sequence or 0))
+        out[k] = lst
+    return out
+
+
+T = TypeVar("T")
+
+
+def _sample_evenly(items: list[T], max_items: int) -> list[T]:
+    if max_items <= 0 or len(items) <= max_items:
+        return items
+    if max_items == 1:
+        return [items[0]]
+    step = (len(items) - 1) / float(max_items - 1)
+    idxs = []
+    for i in range(max_items):
+        idxs.append(int(round(i * step)))
+    # Preserve order while deduplicating due to rounding.
+    seen = set()
+    out: list[T] = []
+    for idx in idxs:
+        if idx in seen:
+            continue
+        seen.add(idx)
+        out.append(items[min(len(items) - 1, max(0, idx))])
+    return out
 
 
 def _query_index(index: _StopSpatialIndex, *, target_lat: float, target_lon: float, radius_m: float) -> list[_RouteStopRow]:
@@ -145,10 +187,11 @@ def generate_bus_direct_candidates(
     index: _StopSpatialIndex | None = None,
 ) -> list[dict[str, Any]]:
     rows = route_stop_rows if route_stop_rows is not None else store.list_all_route_stops(city=city)
-    index = index or _build_stop_index(rows, cell_size_deg=0.01)
+    index = index or _build_stop_index(rows, cell_size_deg=settings.candidates.spatial_index_cell_size_deg)
     origin_by = _pick_nearby_stops(index, target_lat=origin_lat, target_lon=origin_lon, radius_m=origin_radius_m)
     dest_by = _pick_nearby_stops(index, target_lat=dest_lat, target_lon=dest_lon, radius_m=dest_radius_m)
 
+    seq_penalty = float(settings.candidates.scoring.sequence_penalty_per_stop)
     scored: list[tuple[float, dict[str, Any]]] = []
     per_route_dir: dict[tuple[str, int], int] = {}
     used_ids: dict[str, int] = {}
@@ -160,20 +203,17 @@ def generate_bus_direct_candidates(
         route_uid, direction = key
 
         best = None
-        best_score = None
+        best_score: float | None = None
         for o in origin_stops:
             for d in dest_stops:
                 if o.stop_sequence is None or d.stop_sequence is None:
                     continue
                 if d.stop_sequence <= o.stop_sequence:
                     continue
-                score = o.dist_m + d.dist_m + 2.0 * (d.stop_sequence - o.stop_sequence)
+                score = o.dist_m + d.dist_m + seq_penalty * (d.stop_sequence - o.stop_sequence)
                 if best is None or (best_score is not None and score < best_score):
                     best = (o, d)
                     best_score = score
-                    break
-            if best is not None:
-                break
 
         if best is None or best_score is None:
             continue
@@ -234,13 +274,15 @@ def generate_bus_to_metro_candidates(
     index: _StopSpatialIndex | None = None,
 ) -> list[dict[str, Any]]:
     rows = route_stop_rows if route_stop_rows is not None else store.list_all_route_stops(city=city)
-    index = index or _build_stop_index(rows, cell_size_deg=0.01)
+    index = index or _build_stop_index(rows, cell_size_deg=settings.candidates.spatial_index_cell_size_deg)
     origin_by = _pick_nearby_stops(index, target_lat=origin_lat, target_lon=origin_lon, radius_m=origin_radius_m)
 
     stations = metro_station_rows if metro_station_rows is not None else store.list_metro_stations(metro_operator)
     candidates: list[tuple[float, dict[str, Any]]] = []
     per_station = {}
     used_ids: dict[str, int] = {}
+    seq_penalty = float(settings.candidates.scoring.sequence_penalty_per_stop)
+    station_penalty = float(settings.candidates.scoring.station_distance_penalty_per_meter)
 
     for st in stations:
         st_lat = _as_float(st.get("latitude"))
@@ -268,20 +310,17 @@ def generate_bus_to_metro_candidates(
             station_stops = station_near_by[key]
 
             best = None
-            best_score = None
+            best_score: float | None = None
             for o in origin_stops:
                 for sref in station_stops:
                     if o.stop_sequence is None or sref.stop_sequence is None:
                         continue
                     if sref.stop_sequence <= o.stop_sequence:
                         continue
-                    score = o.dist_m + sref.dist_m + 2.0 * (sref.stop_sequence - o.stop_sequence)
+                    score = o.dist_m + sref.dist_m + seq_penalty * (sref.stop_sequence - o.stop_sequence)
                     if best is None or (best_score is not None and score < best_score):
                         best = (o, sref)
                         best_score = score
-                        break
-                if best is not None:
-                    break
 
             if best is None or best_score is None:
                 continue
@@ -330,10 +369,181 @@ def generate_bus_to_metro_candidates(
                 ],
             ).model_dump()
 
-            candidates.append((best_score + 0.001 * d_station, plan))
+            candidates.append((best_score + station_penalty * d_station, plan))
 
     candidates.sort(key=lambda x: x[0])
     return [p for _, p in candidates[: max(0, int(max_candidates))]]
+
+
+def generate_bus_to_bus_candidates(
+    *,
+    settings: Settings,
+    store: SQLiteStore,
+    city: str,
+    origin_lat: float,
+    origin_lon: float,
+    dest_lat: float,
+    dest_lon: float,
+    origin_radius_m: float,
+    dest_radius_m: float,
+    transfer_radius_m: float,
+    max_candidates: int,
+    max_candidates_per_pair: int,
+    max_origin_stops_per_route: int,
+    max_destination_stops_per_route: int,
+    max_transfer_stops_per_route: int,
+    assumed_downstream_headway_seconds: int,
+    walking_speed_m_per_s: float,
+    route_stop_rows: list[dict[str, Any]] | None = None,
+    index: _StopSpatialIndex | None = None,
+) -> list[dict[str, Any]]:
+    rows = route_stop_rows if route_stop_rows is not None else store.list_all_route_stops(city=city)
+    index = index or _build_stop_index(rows, cell_size_deg=settings.candidates.spatial_index_cell_size_deg)
+    route_dir_map = _build_route_dir_map(rows)
+
+    origin_by = _pick_nearby_stops(index, target_lat=origin_lat, target_lon=origin_lon, radius_m=origin_radius_m)
+    dest_by = _pick_nearby_stops(index, target_lat=dest_lat, target_lon=dest_lon, radius_m=dest_radius_m)
+
+    origin_by = {
+        k: sorted(v, key=lambda s: s.dist_m)[: max(0, int(max_origin_stops_per_route))]
+        for k, v in origin_by.items()
+    }
+    dest_by = {
+        k: sorted(v, key=lambda s: s.dist_m)[: max(0, int(max_destination_stops_per_route))]
+        for k, v in dest_by.items()
+    }
+
+    seq_penalty = float(settings.candidates.scoring.sequence_penalty_per_stop)
+    walking_speed = max(0.1, float(walking_speed_m_per_s))
+
+    per_pair: dict[tuple[str, int, str, int], list[tuple[float, dict[str, Any]]]] = {}
+    used_ids: dict[str, int] = {}
+
+    for key1, origin_stops in origin_by.items():
+        route1, dir1 = key1
+        if key1 not in route_dir_map:
+            continue
+        route1_stops = [s for s in route_dir_map[key1] if s.stop_sequence is not None]
+        if not route1_stops:
+            continue
+
+        for o in origin_stops:
+            if o.stop_sequence is None:
+                continue
+            transfer_stops = [s for s in route1_stops if (s.stop_sequence or 0) > o.stop_sequence]
+            transfer_stops = _sample_evenly(transfer_stops, int(max_transfer_stops_per_route))
+
+            for s1 in transfer_stops:
+                if s1.stop_sequence is None:
+                    continue
+                seq1_gap = s1.stop_sequence - o.stop_sequence
+
+                nearby = _query_index(index, target_lat=s1.lat, target_lon=s1.lon, radius_m=transfer_radius_m)
+                for s2 in nearby:
+                    key2 = (s2.route_uid, s2.direction)
+                    if key2 not in dest_by:
+                        continue
+                    if key2 == key1:
+                        continue
+                    if s2.stop_sequence is None:
+                        continue
+
+                    walk_m = haversine_meters(s1.lat, s1.lon, s2.lat, s2.lon)
+                    if walk_m > transfer_radius_m:
+                        continue
+
+                    best_d = None
+                    best_d_score: float | None = None
+                    for d in dest_by[key2]:
+                        if d.stop_sequence is None:
+                            continue
+                        if d.stop_sequence <= s2.stop_sequence:
+                            continue
+                        seq2_gap = d.stop_sequence - s2.stop_sequence
+                        score_d = d.dist_m + seq_penalty * seq2_gap
+                        if best_d is None or (best_d_score is not None and score_d < best_d_score):
+                            best_d = d
+                            best_d_score = score_d
+
+                    if best_d is None:
+                        continue
+
+                    seq2_gap_final = (best_d.stop_sequence or 0) - (s2.stop_sequence or 0)
+                    score = o.dist_m + best_d.dist_m + walk_m + seq_penalty * (seq1_gap + seq2_gap_final)
+
+                    pair_key = (route1, dir1, s2.route_uid, s2.direction)
+                    lst = per_pair.setdefault(pair_key, [])
+                    if max_candidates_per_pair > 0 and len(lst) >= max_candidates_per_pair:
+                        worst = max(lst, key=lambda x: x[0])
+                        if score >= worst[0]:
+                            continue
+
+                    walking_seconds = int(math.ceil(walk_m / walking_speed))
+                    base_id = _slug(
+                        f"auto_bus_to_bus_{route1}_d{dir1}_{o.stop_uid}_{s1.stop_uid}_to_{s2.route_uid}_d{s2.direction}_{s2.stop_uid}_{best_d.stop_uid}"
+                    )
+                    used_ids[base_id] = used_ids.get(base_id, 0) + 1
+                    plan_id = base_id if used_ids[base_id] == 1 else f"{base_id}_{used_ids[base_id]}"
+
+                    name = f"Bus → Bus: {route1} (D{dir1}) → {s2.route_uid} (D{s2.direction})"
+                    desc = (
+                        f"Origin stop {o.stop_name_zh or o.stop_uid} ({o.dist_m:.0f}m) → "
+                        f"Transfer at {s1.stop_name_zh or s1.stop_uid} → "
+                        f"Board {s2.route_uid} near {s2.stop_name_zh or s2.stop_uid} "
+                        f"({walk_m:.0f}m walk) → "
+                        f"Destination stop {best_d.stop_name_zh or best_d.stop_uid} ({best_d.dist_m:.0f}m)."
+                    )
+
+                    plan = CommutePlan(
+                        id=plan_id,
+                        name=name,
+                        description=desc,
+                        city=city,
+                        legs=[
+                            CommuteLeg(
+                                id="leg_1",
+                                name="Bus 1",
+                                bus={
+                                    "route_id": route1,
+                                    "direction": dir1,
+                                    "stop_id": s1.stop_uid,
+                                },
+                                transfer={
+                                    "enabled": True,
+                                    "buffer_seconds": settings.commute.default_transfer_buffer_seconds,
+                                    "headway_seconds": int(assumed_downstream_headway_seconds),
+                                    "walking_seconds": walking_seconds,
+                                    "platform_buffer_seconds": settings.transfer_risk.default_platform_buffer_seconds,
+                                    "to_mode": "bus",
+                                    "to_route_id": s2.route_uid,
+                                    "to_direction": int(s2.direction),
+                                    "to_stop_id": s2.stop_uid,
+                                    "walking_distance_m": walk_m,
+                                },
+                            ),
+                            CommuteLeg(
+                                id="leg_2",
+                                name="Bus 2",
+                                bus={
+                                    "route_id": s2.route_uid,
+                                    "direction": int(s2.direction),
+                                    "stop_id": best_d.stop_uid,
+                                },
+                                transfer=None,
+                            ),
+                        ],
+                    ).model_dump()
+
+                    lst.append((score, plan))
+                    lst.sort(key=lambda x: x[0])
+                    if max_candidates_per_pair > 0:
+                        del lst[int(max_candidates_per_pair) :]
+
+    flattened: list[tuple[float, dict[str, Any]]] = []
+    for lst in per_pair.values():
+        flattened.extend(lst)
+    flattened.sort(key=lambda x: x[0])
+    return [p for _, p in flattened[: max(0, int(max_candidates))]]
 
 
 def generate_commute_candidates(
@@ -347,14 +557,21 @@ def generate_commute_candidates(
     dest_lon: float,
     metro_operator: str | None = None,
 ) -> dict[str, Any]:
-    metro_operator = metro_operator or settings.candidates.bus_to_metro.metro_operator or settings.tdx.default_metro_operator
+    metro_operator = (
+        metro_operator
+        or settings.candidates.bus_to_metro.metro_operator
+        or settings.tdx.default_metro_operator
+    )
 
     route_stop_rows = store.list_all_route_stops(city=city)
     metro_station_rows = store.list_metro_stations(metro_operator)
-    index = _build_stop_index(route_stop_rows, cell_size_deg=0.01)
+    index = _build_stop_index(
+        route_stop_rows, cell_size_deg=settings.candidates.spatial_index_cell_size_deg
+    )
 
     bus_direct = []
     bus_to_metro = []
+    bus_to_bus = []
 
     if settings.candidates.bus_direct.enabled:
         bus_direct = generate_bus_direct_candidates(
@@ -393,6 +610,29 @@ def generate_commute_candidates(
                 index=index,
             )
 
+    if settings.candidates.bus_to_bus.enabled:
+        bus_to_bus = generate_bus_to_bus_candidates(
+            settings=settings,
+            store=store,
+            city=city,
+            origin_lat=origin_lat,
+            origin_lon=origin_lon,
+            dest_lat=dest_lat,
+            dest_lon=dest_lon,
+            origin_radius_m=settings.candidates.bus_to_bus.origin_radius_meters,
+            dest_radius_m=settings.candidates.bus_to_bus.destination_radius_meters,
+            transfer_radius_m=settings.candidates.bus_to_bus.transfer_radius_meters,
+            max_candidates=settings.candidates.bus_to_bus.max_candidates,
+            max_candidates_per_pair=settings.candidates.bus_to_bus.max_candidates_per_pair,
+            max_origin_stops_per_route=settings.candidates.bus_to_bus.max_origin_stops_per_route,
+            max_destination_stops_per_route=settings.candidates.bus_to_bus.max_destination_stops_per_route,
+            max_transfer_stops_per_route=settings.candidates.bus_to_bus.max_transfer_stops_per_route,
+            assumed_downstream_headway_seconds=settings.candidates.bus_to_bus.assumed_downstream_headway_seconds,
+            walking_speed_m_per_s=settings.candidates.bus_to_bus.walking_speed_m_per_s,
+            route_stop_rows=route_stop_rows,
+            index=index,
+        )
+
     return {
         "city": city,
         "origin": {"lat": origin_lat, "lon": origin_lon},
@@ -400,9 +640,14 @@ def generate_commute_candidates(
         "metro_operator": metro_operator,
         "bus_direct": bus_direct,
         "bus_to_metro": bus_to_metro,
+        "bus_to_bus": bus_to_bus,
         "data_status": {
             "bus_route_stops_rows": len(route_stop_rows),
             "metro_stations_rows": len(metro_station_rows),
         },
-        "count": {"bus_direct": len(bus_direct), "bus_to_metro": len(bus_to_metro)},
+        "count": {
+            "bus_direct": len(bus_direct),
+            "bus_to_metro": len(bus_to_metro),
+            "bus_to_bus": len(bus_to_bus),
+        },
     }

@@ -90,6 +90,10 @@ commute:
   plans: []
 
 candidates:
+  spatial_index_cell_size_deg: 0.01
+  scoring:
+    sequence_penalty_per_stop: 2.0
+    station_distance_penalty_per_meter: 0.001
   bus_direct:
     enabled: true
     origin_radius_meters: 600
@@ -103,3 +107,15 @@ candidates:
     station_radius_meters: 400
     max_candidates: 120
     max_candidates_per_station: 12
+  bus_to_bus:
+    enabled: true
+    origin_radius_meters: 600
+    destination_radius_meters: 600
+    transfer_radius_meters: 250
+    max_candidates: 200
+    max_candidates_per_pair: 2
+    max_origin_stops_per_route: 2
+    max_destination_stops_per_route: 3
+    max_transfer_stops_per_route: 80
+    assumed_downstream_headway_seconds: 600
+    walking_speed_m_per_s: 1.2

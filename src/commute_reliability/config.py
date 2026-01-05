@@ -133,6 +133,10 @@ class CommuteTransferSegment(BaseModel):
     to_operator: str | None = Field(default=None, description="Optional: next operator (e.g., TRTC).")
     to_station_id: str | None = Field(default=None, description="Optional: metro StationID.")
     to_station_name_zh: str | None = Field(default=None, description="Optional: metro station name (Zh_tw).")
+    to_route_id: str | None = Field(default=None, description="Optional: next bus RouteUID.")
+    to_direction: int | None = Field(default=None, description="Optional: next bus direction (0/1).")
+    to_stop_id: str | None = Field(default=None, description="Optional: next stop StopUID.")
+    walking_distance_m: float | None = Field(default=None, description="Optional: transfer walking distance (meters).")
 
 
 class CommuteLeg(BaseModel):
@@ -185,9 +189,31 @@ class CandidateBusToMetroConfig(BaseModel):
     max_candidates_per_station: int = 12
 
 
+class CandidateBusToBusConfig(BaseModel):
+    enabled: bool = True
+    origin_radius_meters: float = 600.0
+    destination_radius_meters: float = 600.0
+    transfer_radius_meters: float = 250.0
+    max_candidates: int = 200
+    max_candidates_per_pair: int = 2
+    max_origin_stops_per_route: int = 2
+    max_destination_stops_per_route: int = 3
+    max_transfer_stops_per_route: int = 80
+    assumed_downstream_headway_seconds: int = 600
+    walking_speed_m_per_s: float = 1.2
+
+
+class CandidateScoringConfig(BaseModel):
+    sequence_penalty_per_stop: float = 2.0
+    station_distance_penalty_per_meter: float = 0.001
+
+
 class CandidateConfig(BaseModel):
+    spatial_index_cell_size_deg: float = 0.01
+    scoring: CandidateScoringConfig = Field(default_factory=CandidateScoringConfig)
     bus_direct: CandidateBusDirectConfig = Field(default_factory=CandidateBusDirectConfig)
     bus_to_metro: CandidateBusToMetroConfig = Field(default_factory=CandidateBusToMetroConfig)
+    bus_to_bus: CandidateBusToBusConfig = Field(default_factory=CandidateBusToBusConfig)
 
 
 class Settings(BaseModel):

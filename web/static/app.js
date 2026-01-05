@@ -490,16 +490,30 @@ let lastCandidateSelectedPlans = [];
 function _extractCandidateRow(plan, type) {
   const legs = plan.legs || [];
   const first = legs[0] || {};
-  const bus = first.bus || {};
+  const second = legs.length > 1 ? legs[1] : null;
+  const bus1 = first.bus || {};
+  const bus2 = second ? second.bus || {} : null;
   const transfer = first.transfer || null;
+
+  const routeLabel = bus2 ? `${bus1.route_id || ""} → ${bus2.route_id || ""}` : bus1.route_id || "";
+  const dirLabel = bus2 ? `${bus1.direction ?? ""}→${bus2.direction ?? ""}` : bus1.direction ?? "";
+  const stopLabel = bus2 ? `${bus1.stop_id || ""} → ${bus2.stop_id || ""}` : bus1.stop_id || "";
+
+  let to = "—";
+  if (transfer?.to_mode === "metro") {
+    to = `metro:${transfer.to_station_name_zh || transfer.to_station_id || ""}`;
+  } else if (transfer?.to_mode === "bus") {
+    to = `bus:${transfer.to_route_id || (bus2 ? bus2.route_id || "" : "")}`;
+  }
+
   return {
     type,
     id: plan.id,
     name: plan.name,
-    route_id: bus.route_id || "",
-    direction: bus.direction ?? "",
-    stop_id: bus.stop_id || "",
-    to: transfer?.to_mode ? `${transfer.to_mode}:${transfer.to_station_name_zh || transfer.to_station_id || ""}` : "—",
+    route_id: routeLabel,
+    direction: dirLabel,
+    stop_id: stopLabel,
+    to,
   };
 }
 
@@ -571,14 +585,16 @@ function renderCandidates(data) {
   const metroStations = data?.data_status?.metro_stations_rows ?? 0;
   const c1 = data?.count?.bus_direct ?? 0;
   const c2 = data?.count?.bus_to_metro ?? 0;
+  const c3 = data?.count?.bus_to_bus ?? 0;
   if (summary) {
-    summary.textContent = `Cached route stops: ${busStops}. Cached metro stations: ${metroStations}. Candidates: bus_direct=${c1}, bus_to_metro=${c2}.`;
+    summary.textContent = `Cached route stops: ${busStops}. Cached metro stations: ${metroStations}. Candidates: bus_direct=${c1}, bus_to_metro=${c2}, bus_to_bus=${c3}.`;
   }
 
   const combined = [];
   for (const p of data?.bus_direct ?? []) combined.push(_extractCandidateRow(p, "bus_direct"));
   for (const p of data?.bus_to_metro ?? []) combined.push(_extractCandidateRow(p, "bus_to_metro"));
-  lastCandidatePlans = [...(data?.bus_direct ?? []), ...(data?.bus_to_metro ?? [])];
+  for (const p of data?.bus_to_bus ?? []) combined.push(_extractCandidateRow(p, "bus_to_bus"));
+  lastCandidatePlans = [...(data?.bus_direct ?? []), ...(data?.bus_to_metro ?? []), ...(data?.bus_to_bus ?? [])];
 
   const container = qs("candidatesTable");
   const details = qs("candidatesDetails");
