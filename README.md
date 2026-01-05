@@ -145,6 +145,16 @@ Endpoints:
 - `GET /cache/status` (inspect cache row counts)
 - `GET /metro/stations` (list/refresh station metadata)
 
+Workflow CLI (no API required):
+
+```bash
+python -m commute_reliability.workflows.bootstrap_commute \
+  --cache-bus --cache-metro --refresh \
+  --origin-lat 25.0330 --origin-lon 121.5654 \
+  --dest-lat 25.0478 --dest-lon 121.5170 \
+  --save-plans
+```
+
 Candidate types currently generated:
 - `bus_direct` (no transfers)
 - `bus_to_bus` (one bus transfer)
