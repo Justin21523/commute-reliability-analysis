@@ -9,7 +9,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from commute_reliability.api.deps import AppDeps
-from commute_reliability.api.routers import bus_router, eta_router, ranking_router, transfer_router
+from commute_reliability.api.routers import (
+    bus_router,
+    commute_router,
+    eta_router,
+    ranking_router,
+    transfer_router,
+)
 from commute_reliability.config import load_settings
 from commute_reliability.logging_setup import configure_logging
 from commute_reliability.storage.sqlite import SQLiteStore
@@ -48,6 +54,7 @@ def create_app() -> FastAPI:
                 logger.exception("Failed to close TDX client")
 
     app.include_router(bus_router)
+    app.include_router(commute_router)
     app.include_router(eta_router)
     app.include_router(ranking_router)
     app.include_router(transfer_router)

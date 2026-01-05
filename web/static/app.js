@@ -16,6 +16,14 @@ function safeText(value) {
   return String(value);
 }
 
+function parseStopKey(value) {
+  if (!value) return { stop_uid: "", direction: null };
+  const parts = String(value).split("|");
+  if (parts.length !== 2) return { stop_uid: String(value), direction: null };
+  const direction = Number(parts[0]);
+  return { stop_uid: parts[1], direction: Number.isFinite(direction) ? direction : null };
+}
+
 async function fetchJson(url) {
   const res = await fetch(url);
   if (!res.ok) {
@@ -278,10 +286,10 @@ async function loadStops({ refresh }) {
   const data = await fetchJson(url.toString());
 
   const stops = data.stops.map((s) => ({
-    stop_uid: s.stop_uid,
+    stop_key: `${safeText(s.direction)}|${safeText(s.stop_uid)}`,
     label: `${safeText(s.stop_name_zh || s.stop_id || s.stop_uid)} [D${safeText(s.direction)} #${safeText(s.stop_sequence)}]`,
   }));
-  setOptions(qs("stopSelect"), stops, { valueKey: "stop_uid", labelKey: "label", placeholder: "All stops" });
+  setOptions(qs("stopSelect"), stops, { valueKey: "stop_key", labelKey: "label", placeholder: "All stops" });
 }
 
 function initDateRange() {
@@ -300,7 +308,8 @@ function initDateRange() {
 async function loadMetrics() {
   const city = qs("cityInput").value.trim();
   const routeId = qs("routeSelect").value;
-  const stopId = qs("stopSelect").value;
+  const stopKey = qs("stopSelect").value;
+  const { stop_uid: stopId, direction } = parseStopKey(stopKey);
   const start = qs("startInput").value;
   const end = qs("endInput").value;
   const horizon = qs("horizonInput").value;
@@ -314,6 +323,7 @@ async function loadMetrics() {
   url.searchParams.set("end", end);
   if (city) url.searchParams.set("city", city);
   if (stopId) url.searchParams.set("stop_id", stopId);
+  if (direction !== null) url.searchParams.set("direction", String(direction));
   if (horizon) url.searchParams.set("horizon_seconds", horizon);
 
   const data = await fetchJson(url.toString());
@@ -348,7 +358,8 @@ async function loadMetrics() {
 async function loadTransferRisk() {
   const city = qs("cityInput").value.trim();
   const routeId = qs("routeSelect").value;
-  const stopId = qs("stopSelect").value;
+  const stopKey = qs("stopSelect").value;
+  const { stop_uid: stopId, direction } = parseStopKey(stopKey);
   const start = qs("startInput").value;
   const end = qs("endInput").value;
   const horizon = qs("horizonInput").value;
@@ -365,6 +376,7 @@ async function loadTransferRisk() {
   const url = new URL("/transfer/risk", window.location.origin);
   url.searchParams.set("route_id", routeId);
   url.searchParams.set("stop_id", stopId);
+  if (direction !== null) url.searchParams.set("direction", String(direction));
   url.searchParams.set("start", start);
   url.searchParams.set("end", end);
   url.searchParams.set("buffer_seconds", String(bufferMin * 60));
@@ -399,6 +411,83 @@ async function loadBusRanking() {
   renderBusRanking(data);
 }
 
+function renderCommuteRecommendations(data) {
+  const container = qs("commuteTable");
+  const details = qs("commuteDetails");
+  const status = qs("commuteStatus");
+  if (details) details.textContent = "";
+  if (status) status.value = "Loaded";
+
+  const plans = data?.plans ?? [];
+  if (!plans.length) {
+    container.innerHTML =
+      "<p class='hint'>No configured commute plans. Add entries under <code>commute.plans</code> in <code>configs/default.yaml</code>.</p>";
+    return;
+  }
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  thead.innerHTML =
+    "<tr><th>Plan</th><th>Score</th><th>Bus score</th><th>Transfer miss</th><th>Notes</th></tr>";
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const p of plans) {
+    const plan = p.plan || {};
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => {
+      if (details) details.textContent = JSON.stringify(p, null, 2);
+    });
+
+    const planLabel = safeText(plan.name || plan.id || "");
+    const score = p.score === null || p.score === undefined ? "—" : String(p.score.toFixed(1));
+    const busScore = p.bus?.score_detail?.score === null || p.bus?.score_detail?.score === undefined ? "—" : String(p.bus.score_detail.score.toFixed(1));
+    const missProb =
+      p.transfer?.miss_probability === null || p.transfer?.miss_probability === undefined
+        ? "—"
+        : `${(p.transfer.miss_probability * 100).toFixed(1)}%`;
+    const notes = (p.notes || []).slice(0, 2).join(" ");
+
+    const values = [planLabel, score, busScore, missProb, notes];
+    for (const v of values) {
+      const td = document.createElement("td");
+      td.textContent = safeText(v);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  container.innerHTML = "";
+  container.appendChild(table);
+
+  if (details) details.textContent = JSON.stringify(plans[0], null, 2);
+}
+
+async function loadCommuteRecommendations() {
+  const status = qs("commuteStatus");
+  if (status) status.value = "Loading...";
+
+  const city = qs("cityInput").value.trim();
+  const start = qs("startInput").value;
+  const end = qs("endInput").value;
+  const horizon = qs("horizonInput").value;
+  const topN = qs("commuteTopNInput").value;
+
+  if (!start || !end) throw new Error("Provide start/end.");
+
+  const url = new URL("/commute/recommendations", window.location.origin);
+  url.searchParams.set("start", start);
+  url.searchParams.set("end", end);
+  if (city) url.searchParams.set("city", city);
+  if (horizon) url.searchParams.set("horizon_seconds", horizon);
+  if (topN) url.searchParams.set("top_n", topN);
+
+  const data = await fetchJson(url.toString());
+  renderCommuteRecommendations(data);
+}
+
 async function main() {
   initDateRange();
   await loadRoutes({ refresh: false });
@@ -426,6 +515,15 @@ async function main() {
   qs("loadBtn").addEventListener("click", async () => {
     try {
       await loadMetrics();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("commuteBtn").addEventListener("click", async () => {
+    try {
+      await loadCommuteRecommendations();
     } catch (e) {
       console.error(e);
       alert(e.message || String(e));

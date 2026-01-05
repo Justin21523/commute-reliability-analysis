@@ -92,6 +92,7 @@ def compute_eta_accuracy_report(
     end_utc: datetime,
     city: str | None = None,
     stop_uid: str | None = None,
+    direction: int | None = None,
     horizon_seconds: int | None = None,
 ) -> dict:
     """
@@ -121,6 +122,7 @@ def compute_eta_accuracy_report(
         start_iso=query_start.astimezone(timezone.utc).isoformat(),
         end_iso=end_utc.astimezone(timezone.utc).isoformat(),
         stop_uid=stop_uid,
+        direction=direction,
     )
     observations = observations_from_rows(rows)
 
@@ -178,6 +180,7 @@ def compute_eta_accuracy_report(
         "city": city,
         "route_id": route_uid,
         "stop_uid": stop_uid,
+        "direction": direction,
         "start": start_utc.astimezone(timezone.utc).isoformat(),
         "end": end_utc.astimezone(timezone.utc).isoformat(),
         "evaluation_horizon_seconds": horizon_seconds,

@@ -74,3 +74,11 @@ ranking:
       abs_percentile_bad: 300
       bias_abs_good: 15
       bias_abs_bad: 120
+
+commute:
+  top_n_default: 10
+  default_transfer_buffer_seconds: 300
+  weights:
+    bus_reliability: 0.6
+    transfer_reliability: 0.4
+  plans: []

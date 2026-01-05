@@ -70,6 +70,32 @@
       </section>
 
       <section class="card">
+        <h2>Commute Recommendations (Configured Plans)</h2>
+        <div class="grid">
+          <label>
+            Top N
+            <input id="commuteTopNInput" type="number" min="1" max="200" step="1" value="10" />
+          </label>
+          <label>
+            Notes
+            <input id="commuteNote" type="text" value="Configure commute.plans in configs/default.yaml" disabled />
+          </label>
+          <label>
+            Status
+            <input id="commuteStatus" type="text" value="Idle" disabled />
+          </label>
+        </div>
+        <div class="actions">
+          <button id="commuteBtn" class="secondary">Recommend commute plans</button>
+        </div>
+        <div id="commuteTable"></div>
+        <details class="details">
+          <summary>Selected plan breakdown</summary>
+          <pre id="commuteDetails"></pre>
+        </details>
+      </section>
+
+      <section class="card">
         <h2>Most Reliable Routes (Bus)</h2>
         <div class="grid">
           <label>

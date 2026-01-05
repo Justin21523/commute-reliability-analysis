@@ -31,7 +31,7 @@ def _normalize_weights(weights: dict[str, float]) -> dict[str, float]:
     return {k: max(0.0, float(v)) / s for k, v in weights.items()}
 
 
-def _bus_route_score_from_eta_metrics(
+def score_bus_eta_metrics(
     *,
     settings: Settings,
     mae_seconds: float | None,
@@ -163,7 +163,7 @@ def rank_bus_routes(
         else:
             abs_percentile_seconds = abs_map.get("p90") or abs_map.get("p95")
 
-        score_detail = _bus_route_score_from_eta_metrics(
+        score_detail = score_bus_eta_metrics(
             settings=settings,
             mae_seconds=overall.get("mae_seconds"),
             abs_percentile_seconds=abs_percentile_seconds,
@@ -196,4 +196,3 @@ def rank_bus_routes(
         "candidate_min_observations": min_observations,
         "routes": ranked[: max(0, int(top_n))],
     }
-

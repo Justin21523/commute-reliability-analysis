@@ -275,6 +275,7 @@ class SQLiteStore:
         start_iso: str,
         end_iso: str,
         stop_uid: str | None = None,
+        direction: int | None = None,
     ) -> list[dict[str, Any]]:
         sql = """
             SELECT
@@ -298,6 +299,9 @@ class SQLiteStore:
         if stop_uid:
             sql += " AND stop_uid = ?"
             params.append(stop_uid)
+        if direction is not None:
+            sql += " AND direction = ?"
+            params.append(int(direction))
         sql += " ORDER BY captured_at ASC"
 
         with self.connect() as conn:

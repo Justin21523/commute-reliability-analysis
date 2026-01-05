@@ -17,6 +17,7 @@ def transfer_risk(
     request: Request,
     route_id: str = Query(..., description="TDX RouteUID (route_id in the MVP API)."),
     stop_id: str = Query(..., description="TDX StopUID at the transfer stop."),
+    direction: int | None = Query(None, description="0/1 direction (optional)."),
     start: str = Query(..., description="ISO datetime; if no timezone, interpreted as app timezone."),
     end: str = Query(..., description="ISO datetime; if no timezone, interpreted as app timezone."),
     city: str | None = None,
@@ -58,6 +59,7 @@ def transfer_risk(
             store=store,
             route_uid=route_id,
             stop_uid=stop_id,
+            direction=direction,
             start_utc=start_utc,
             end_utc=end_utc,
             city=city,
@@ -72,4 +74,3 @@ def transfer_risk(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-

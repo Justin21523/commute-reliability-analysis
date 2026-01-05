@@ -105,6 +105,44 @@ class RankingConfig(BaseModel):
     bus: BusRankingConfig = Field(default_factory=BusRankingConfig)
 
 
+class CommuteWeights(BaseModel):
+    bus_reliability: float = 0.6
+    transfer_reliability: float = 0.4
+
+
+class CommuteBusSegment(BaseModel):
+    route_id: str = Field(description="TDX RouteUID")
+    direction: int | None = Field(default=None, description="0/1 direction (optional)")
+    stop_id: str | None = Field(default=None, description="TDX StopUID (optional)")
+    horizon_seconds: int | None = Field(default=None, description="Optional override for ETA evaluation horizon")
+
+
+class CommuteTransferSegment(BaseModel):
+    enabled: bool = True
+    buffer_seconds: float | None = Field(
+        default=None, description="Planned transfer slack seconds (used for miss probability)."
+    )
+    walking_seconds: int | None = None
+    platform_buffer_seconds: int | None = None
+    headway_seconds: int | None = None
+
+
+class CommutePlan(BaseModel):
+    id: str
+    name: str
+    description: str | None = None
+    city: str | None = None
+    bus: CommuteBusSegment
+    transfer: CommuteTransferSegment | None = None
+
+
+class CommuteConfig(BaseModel):
+    top_n_default: int = 10
+    default_transfer_buffer_seconds: float = 300.0
+    weights: CommuteWeights = Field(default_factory=CommuteWeights)
+    plans: list[CommutePlan] = Field(default_factory=list)
+
+
 class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
@@ -115,6 +153,7 @@ class Settings(BaseModel):
     analytics: AnalyticsConfig = Field(default_factory=AnalyticsConfig)
     transfer_risk: TransferRiskConfig = Field(default_factory=TransferRiskConfig)
     ranking: RankingConfig = Field(default_factory=RankingConfig)
+    commute: CommuteConfig = Field(default_factory=CommuteConfig)
 
 
 def load_settings(config_path: str | Path | None = None) -> Settings:

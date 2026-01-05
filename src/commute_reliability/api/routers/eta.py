@@ -19,6 +19,7 @@ def eta_metrics(
     start: str = Query(..., description="ISO datetime; if no timezone, interpreted as app timezone."),
     end: str = Query(..., description="ISO datetime; if no timezone, interpreted as app timezone."),
     stop_id: str | None = Query(None, description="TDX StopUID (optional)."),
+    direction: int | None = Query(None, description="0/1 direction (optional)."),
     city: str | None = None,
     horizon_seconds: int | None = Query(None, ge=0, le=3600),
     store: SQLiteStore = Depends(get_store),
@@ -40,6 +41,7 @@ def eta_metrics(
             end_utc=end_utc,
             city=city,
             stop_uid=stop_id,
+            direction=direction,
             horizon_seconds=horizon_seconds,
         )
     except ValueError as e:

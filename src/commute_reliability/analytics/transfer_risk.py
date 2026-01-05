@@ -53,6 +53,7 @@ def compute_transfer_risk_report(
     store: SQLiteStore,
     route_uid: str,
     stop_uid: str,
+    direction: int | None = None,
     start_utc: datetime,
     end_utc: datetime,
     city: str | None = None,
@@ -117,6 +118,7 @@ def compute_transfer_risk_report(
         end_utc=end_utc,
         city=city,
         stop_uid=stop_uid,
+        direction=direction,
         horizon_seconds=horizon_seconds,
     )
     errors = [float(p["error_seconds"]) for p in eta_report.get("timeseries", [])]
@@ -126,6 +128,7 @@ def compute_transfer_risk_report(
         "city": city,
         "route_id": route_uid,
         "stop_id": stop_uid,
+        "direction": direction,
         "start": eta_report.get("start"),
         "end": eta_report.get("end"),
         "evaluation_horizon_seconds": eta_report.get("evaluation_horizon_seconds"),
@@ -186,4 +189,3 @@ def compute_transfer_risk_report(
         "Miss probability is computed as P(error_seconds < -buffer_seconds) from historical evaluations."
     )
     return result
-

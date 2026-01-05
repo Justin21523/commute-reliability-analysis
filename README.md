@@ -78,6 +78,38 @@ This MVP supports simple reliability ranking for bus routes based on ETA accurac
 
 Endpoint: `GET /ranking/bus`
 
+## Commute Recommendations (Baseline)
+
+Commute recommendations combine:
+- Bus reliability score (ETA accuracy-based)
+- Transfer reliability score (1 - miss probability at a configured buffer)
+
+Configure plans in `configs/default.yaml` under `commute.plans`.
+
+Example:
+
+```yaml
+commute:
+  plans:
+    - id: sample_bus_to_metro
+      name: "Sample: Bus → Metro"
+      city: Taipei
+      bus:
+        route_id: "<RouteUID>"
+        direction: 0
+        stop_id: "<StopUID>"
+      transfer:
+        enabled: true
+        buffer_seconds: 300
+        headway_seconds: 240
+        walking_seconds: 300
+        platform_buffer_seconds: 60
+```
+
+Endpoints:
+- `GET /commute/plans`
+- `GET /commute/recommendations`
+
 ## Project Layout (Layered)
 
 - `src/commute_reliability/ingestion/`: TDX clients + snapshot collection
