@@ -64,6 +64,19 @@ CREATE TABLE IF NOT EXISTS bus_eta_observations (
 
 CREATE INDEX IF NOT EXISTS idx_bus_eta_key_time
   ON bus_eta_observations (city, route_uid, direction, stop_uid, plate_numb, captured_at);
+
+CREATE TABLE IF NOT EXISTS metro_stations (
+  operator TEXT NOT NULL,
+  station_uid TEXT NOT NULL,
+  station_id TEXT,
+  station_name_zh TEXT,
+  station_name_en TEXT,
+  latitude REAL,
+  longitude REAL,
+  updated_at TEXT NOT NULL,
+  raw_json TEXT NOT NULL,
+  PRIMARY KEY (operator, station_uid)
+);
 """
 
 
@@ -147,6 +160,78 @@ class SQLiteStore:
                 FROM bus_routes
                 WHERE city = ?
                 ORDER BY route_name_zh, route_id
+                """,
+                (city,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_metro_stations(self, operator: str, stations: Iterable[dict[str, Any]]) -> None:
+        now_iso = self._now_iso()
+        rows = []
+        for s in stations:
+            pos = s.get("StationPosition") or {}
+            name = s.get("StationName") or {}
+            rows.append(
+                (
+                    operator,
+                    s.get("StationUID"),
+                    s.get("StationID"),
+                    name.get("Zh_tw"),
+                    name.get("En"),
+                    pos.get("PositionLat"),
+                    pos.get("PositionLon"),
+                    now_iso,
+                    json.dumps(s, ensure_ascii=False),
+                )
+            )
+
+        with self.connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO metro_stations (
+                  operator, station_uid, station_id, station_name_zh, station_name_en,
+                  latitude, longitude, updated_at, raw_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(operator, station_uid) DO UPDATE SET
+                  station_id=excluded.station_id,
+                  station_name_zh=excluded.station_name_zh,
+                  station_name_en=excluded.station_name_en,
+                  latitude=excluded.latitude,
+                  longitude=excluded.longitude,
+                  updated_at=excluded.updated_at,
+                  raw_json=excluded.raw_json
+                """,
+                rows,
+            )
+            conn.commit()
+
+    def list_metro_stations(self, operator: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT station_uid, station_id, station_name_zh, station_name_en, latitude, longitude, updated_at
+                FROM metro_stations
+                WHERE operator = ?
+                ORDER BY station_id
+                """,
+                (operator,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_all_route_stops(self, *, city: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                  route_uid,
+                  direction,
+                  stop_uid,
+                  stop_name_zh,
+                  stop_sequence,
+                  latitude,
+                  longitude
+                FROM bus_route_stops
+                WHERE city = ?
                 """,
                 (city,),
             ).fetchall()

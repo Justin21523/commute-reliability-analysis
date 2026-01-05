@@ -69,6 +69,7 @@ def recommend_commute_plans(
     top_n: int | None = None,
     horizon_seconds: int | None = None,
     plan_id: str | None = None,
+    plans_override: list[CommutePlan] | None = None,
 ) -> dict:
     if start_utc.tzinfo is None or end_utc.tzinfo is None:
         raise ValueError("start_utc/end_utc must be timezone-aware")
@@ -79,7 +80,7 @@ def recommend_commute_plans(
     cfg = settings.commute
     top_n = top_n if top_n is not None else cfg.top_n_default
 
-    plans = cfg.plans
+    plans = plans_override if plans_override is not None else cfg.plans
     if plan_id:
         plans = [p for p in plans if p.id == plan_id]
 

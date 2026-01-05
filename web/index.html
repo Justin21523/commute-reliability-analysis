@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CommuteReliability — ETA Accuracy</title>
+    <title>CommuteReliability — Baseline Dashboard</title>
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -11,9 +11,9 @@
       <header class="header">
         <div>
           <h1>CommuteReliability</h1>
-          <p class="subtitle">Bus ETA accuracy (baseline proxy, no ML)</p>
+          <p class="subtitle">Commute reliability analytics (baseline, no ML)</p>
         </div>
-        <div class="badge">MVP Phase 1</div>
+        <div class="badge">Baseline MVP</div>
       </header>
 
       <section class="card">
@@ -67,6 +67,52 @@
         <p class="hint">
           You need ETA snapshots in SQLite first. Use <code>python -m commute_reliability.ingestion.poll_eta</code>.
         </p>
+      </section>
+
+      <section class="card">
+        <h2>Candidate Generation (Auto)</h2>
+        <div class="grid">
+          <label>
+            Origin lat
+            <input id="originLatInput" type="number" step="0.000001" placeholder="25.0330" />
+          </label>
+          <label>
+            Origin lon
+            <input id="originLonInput" type="number" step="0.000001" placeholder="121.5654" />
+          </label>
+          <label>
+            Destination lat
+            <input id="destLatInput" type="number" step="0.000001" placeholder="25.0478" />
+          </label>
+          <label>
+            Destination lon
+            <input id="destLonInput" type="number" step="0.000001" placeholder="121.5170" />
+          </label>
+          <label>
+            Metro operator
+            <input id="metroOperatorInput" type="text" placeholder="TRTC" />
+          </label>
+          <label>
+            Top N
+            <input id="candidatesTopNInput" type="number" min="1" max="200" step="1" value="20" />
+          </label>
+          <label>
+            Status
+            <input id="candidatesStatus" type="text" value="Idle" disabled />
+          </label>
+        </div>
+        <div class="actions">
+          <button id="candidatesBtn" class="secondary">Generate candidates</button>
+          <button id="scoreCandidatesBtn" class="secondary">Score candidates</button>
+          <button id="saveTopCandidatesBtn" class="secondary">Save scored Top N</button>
+          <button id="saveCandidatesBtn" class="secondary">Save all as commute plans</button>
+        </div>
+        <div id="candidatesSummary" class="hint"></div>
+        <div id="candidatesTable"></div>
+        <details class="details">
+          <summary>Selected candidate breakdown</summary>
+          <pre id="candidatesDetails"></pre>
+        </details>
       </section>
 
       <section class="card">

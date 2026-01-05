@@ -1,11 +1,16 @@
-# CommuteReliability (MVP Phase 1)
+# CommuteReliability (Baseline MVP)
 
 CommuteReliability is a multi-modal commute reliability analytics app focused on explainable, baseline statistics first (no ML in the MVP).
 
-This Phase 1 MVP provides:
+This MVP provides:
 - TDX bus client (routes, stops-of-route, ETA snapshots)
+- Optional metro station metadata cache (for bus→metro candidate generation)
 - On-disk time-window storage (SQLite)
 - ETA accuracy analytics (bias/error by route/stop/time buckets)
+- Transfer miss risk (buffer-based, baseline proxy)
+- Route reliability ranking (baseline scoring)
+- Commute plan scoring (multi-leg aggregation)
+- Auto candidate generation + scoring from origin/destination coordinates
 - FastAPI endpoints + minimal dashboard
 
 ## Prerequisites
@@ -53,6 +58,12 @@ Example (poll a route for 30 minutes):
 python -m commute_reliability.ingestion.poll_eta --route-id <RouteUID> --minutes 30
 ```
 
+Poll multiple routes in a loop:
+
+```bash
+python -m commute_reliability.ingestion.poll_eta_multi --route-id <RouteUID> --route-id <RouteUID> --minutes 30
+```
+
 ## ETA Accuracy Method (Baseline Proxy)
 
 This MVP infers "arrival events" from ETA snapshots:
@@ -84,7 +95,7 @@ Commute recommendations combine:
 - Bus reliability score (ETA accuracy-based)
 - Transfer reliability score (1 - miss probability at a configured buffer)
 
-Configure plans in `configs/default.yaml` under `commute.plans`.
+Configure plans in `configs/default.yaml` under `commute.plans`, or write plans to the file path in `commute.plans_path` (loaded on startup).
 
 Example:
 
@@ -118,6 +129,21 @@ commute:
 Endpoints:
 - `GET /commute/plans`
 - `GET /commute/recommendations`
+
+## Auto Candidate Generation (Baseline)
+
+Candidate generation uses cached stop geometry:
+- Cache all routes + stops-of-route (once per city):
+  - `python -m commute_reliability.ingestion.cache_bus_city --city Taipei --refresh`
+- Cache metro stations (optional, for bus→metro candidates):
+  - `python -m commute_reliability.ingestion.cache_metro --operator TRTC --refresh`
+
+Endpoints:
+- `GET /commute/candidates`
+- `GET /commute/candidates/recommendations` (scores candidates over a time window)
+- `POST /commute/plans/save` (persist selected candidates as configured plans)
+- `GET /cache/status` (inspect cache row counts)
+- `GET /metro/stations` (list/refresh station metadata)
 
 ## Project Layout (Layered)
 

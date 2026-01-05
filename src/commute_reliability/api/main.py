@@ -11,8 +11,10 @@ from fastapi.staticfiles import StaticFiles
 from commute_reliability.api.deps import AppDeps
 from commute_reliability.api.routers import (
     bus_router,
+    cache_router,
     commute_router,
     eta_router,
+    metro_router,
     ranking_router,
     transfer_router,
 )
@@ -46,16 +48,24 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     def _shutdown():
-        client = getattr(app.state, "tdx_client", None)
-        if client is not None:
+        bus_client = getattr(app.state, "tdx_client", None)
+        if bus_client is not None:
             try:
-                client.close()
+                bus_client.close()
             except Exception:  # pragma: no cover
                 logger.exception("Failed to close TDX client")
+        metro_client = getattr(app.state, "tdx_metro_client", None)
+        if metro_client is not None:
+            try:
+                metro_client.close()
+            except Exception:  # pragma: no cover
+                logger.exception("Failed to close TDX metro client")
 
     app.include_router(bus_router)
+    app.include_router(cache_router)
     app.include_router(commute_router)
     app.include_router(eta_router)
+    app.include_router(metro_router)
     app.include_router(ranking_router)
     app.include_router(transfer_router)
     return app

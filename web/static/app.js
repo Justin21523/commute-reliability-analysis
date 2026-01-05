@@ -33,6 +33,19 @@ async function fetchJson(url) {
   return res.json();
 }
 
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const msg = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${msg}`);
+  }
+  return res.json();
+}
+
 function setOptions(selectEl, options, { valueKey, labelKey, placeholder } = {}) {
   selectEl.innerHTML = "";
   if (placeholder) {
@@ -470,6 +483,225 @@ function renderCommuteRecommendations(data) {
   if (details) details.textContent = JSON.stringify(plans[0], null, 2);
 }
 
+let lastCandidatePlans = [];
+let lastCandidatesRaw = null;
+let lastCandidateSelectedPlans = [];
+
+function _extractCandidateRow(plan, type) {
+  const legs = plan.legs || [];
+  const first = legs[0] || {};
+  const bus = first.bus || {};
+  const transfer = first.transfer || null;
+  return {
+    type,
+    id: plan.id,
+    name: plan.name,
+    route_id: bus.route_id || "",
+    direction: bus.direction ?? "",
+    stop_id: bus.stop_id || "",
+    to: transfer?.to_mode ? `${transfer.to_mode}:${transfer.to_station_name_zh || transfer.to_station_id || ""}` : "—",
+  };
+}
+
+function renderCandidateRecommendations(data) {
+  const container = qs("candidatesTable");
+  const details = qs("candidatesDetails");
+  const status = qs("candidatesStatus");
+  if (details) details.textContent = "";
+  if (status) status.value = "Scored";
+
+  const plans = data?.plans ?? [];
+  if (!plans.length) {
+    container.innerHTML =
+      "<p class='hint'>No scored candidates. You may need ETA snapshots in SQLite first.</p>";
+    return;
+  }
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  thead.innerHTML =
+    "<tr><th>Plan</th><th>Score</th><th>Bus score</th><th>Transfer success</th><th>Transfers</th><th>Extra wait</th><th>Notes</th></tr>";
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const p of plans) {
+    const plan = p.plan || {};
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => {
+      if (details) details.textContent = JSON.stringify(p, null, 2);
+    });
+
+    const planLabel = safeText(plan.name || plan.id || "");
+    const score = p.score === null || p.score === undefined ? "—" : String(p.score.toFixed(1));
+    const busScore = p.bus_score === null || p.bus_score === undefined ? "—" : String(p.bus_score.toFixed(1));
+    const transferSuccess =
+      p.transfer_success_probability === null || p.transfer_success_probability === undefined
+        ? "—"
+        : `${(p.transfer_success_probability * 100).toFixed(1)}%`;
+    const transfers = p.transfer_count === null || p.transfer_count === undefined ? "—" : String(p.transfer_count);
+    const extraWait =
+      p.expected_additional_wait_seconds_total === null || p.expected_additional_wait_seconds_total === undefined
+        ? "—"
+        : fmtSeconds(p.expected_additional_wait_seconds_total);
+    const notes = (p.notes || []).slice(0, 2).join(" ");
+
+    const values = [planLabel, score, busScore, transferSuccess, transfers, extraWait, notes];
+    for (const v of values) {
+      const td = document.createElement("td");
+      td.textContent = safeText(v);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  container.innerHTML = "";
+  container.appendChild(table);
+  if (details) details.textContent = JSON.stringify(plans[0], null, 2);
+}
+
+function renderCandidates(data) {
+  lastCandidatesRaw = data;
+  const status = qs("candidatesStatus");
+  if (status) status.value = "Loaded";
+
+  const summary = qs("candidatesSummary");
+  const busStops = data?.data_status?.bus_route_stops_rows ?? 0;
+  const metroStations = data?.data_status?.metro_stations_rows ?? 0;
+  const c1 = data?.count?.bus_direct ?? 0;
+  const c2 = data?.count?.bus_to_metro ?? 0;
+  if (summary) {
+    summary.textContent = `Cached route stops: ${busStops}. Cached metro stations: ${metroStations}. Candidates: bus_direct=${c1}, bus_to_metro=${c2}.`;
+  }
+
+  const combined = [];
+  for (const p of data?.bus_direct ?? []) combined.push(_extractCandidateRow(p, "bus_direct"));
+  for (const p of data?.bus_to_metro ?? []) combined.push(_extractCandidateRow(p, "bus_to_metro"));
+  lastCandidatePlans = [...(data?.bus_direct ?? []), ...(data?.bus_to_metro ?? [])];
+
+  const container = qs("candidatesTable");
+  const details = qs("candidatesDetails");
+  if (details) details.textContent = "";
+
+  if (!combined.length) {
+    container.innerHTML =
+      "<p class='hint'>No candidates. You may need to cache bus route stops (cache_bus_city) and metro stations (cache_metro) first.</p>";
+    return;
+  }
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  thead.innerHTML = "<tr><th>Type</th><th>Name</th><th>Route</th><th>Dir</th><th>Stop</th><th>Transfer to</th></tr>";
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  const planById = new Map();
+  for (const p of lastCandidatePlans) planById.set(p.id, p);
+
+  for (const r of combined) {
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => {
+      const plan = planById.get(r.id);
+      if (details) details.textContent = JSON.stringify(plan, null, 2);
+    });
+    const values = [r.type, r.name, r.route_id, String(r.direction), r.stop_id, r.to];
+    for (const v of values) {
+      const td = document.createElement("td");
+      td.textContent = safeText(v);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  container.innerHTML = "";
+  container.appendChild(table);
+
+  if (details) details.textContent = JSON.stringify(lastCandidatePlans[0], null, 2);
+}
+
+async function loadCandidates() {
+  const status = qs("candidatesStatus");
+  if (status) status.value = "Loading...";
+
+  const city = qs("cityInput").value.trim();
+  const originLat = Number(qs("originLatInput").value);
+  const originLon = Number(qs("originLonInput").value);
+  const destLat = Number(qs("destLatInput").value);
+  const destLon = Number(qs("destLonInput").value);
+  const metroOperator = qs("metroOperatorInput").value.trim();
+
+  if (!Number.isFinite(originLat) || !Number.isFinite(originLon)) throw new Error("Invalid origin lat/lon.");
+  if (!Number.isFinite(destLat) || !Number.isFinite(destLon)) throw new Error("Invalid destination lat/lon.");
+
+  const url = new URL("/commute/candidates", window.location.origin);
+  url.searchParams.set("origin_lat", String(originLat));
+  url.searchParams.set("origin_lon", String(originLon));
+  url.searchParams.set("dest_lat", String(destLat));
+  url.searchParams.set("dest_lon", String(destLon));
+  if (city) url.searchParams.set("city", city);
+  if (metroOperator) url.searchParams.set("metro_operator", metroOperator);
+
+  const data = await fetchJson(url.toString());
+  renderCandidates(data);
+}
+
+async function scoreCandidates() {
+  const status = qs("candidatesStatus");
+  if (status) status.value = "Scoring...";
+
+  const city = qs("cityInput").value.trim();
+  const originLat = Number(qs("originLatInput").value);
+  const originLon = Number(qs("originLonInput").value);
+  const destLat = Number(qs("destLatInput").value);
+  const destLon = Number(qs("destLonInput").value);
+  const metroOperator = qs("metroOperatorInput").value.trim();
+  const start = qs("startInput").value;
+  const end = qs("endInput").value;
+  const horizon = qs("horizonInput").value;
+  const topN = qs("candidatesTopNInput").value;
+
+  if (!Number.isFinite(originLat) || !Number.isFinite(originLon)) throw new Error("Invalid origin lat/lon.");
+  if (!Number.isFinite(destLat) || !Number.isFinite(destLon)) throw new Error("Invalid destination lat/lon.");
+  if (!start || !end) throw new Error("Provide start/end.");
+
+  const url = new URL("/commute/candidates/recommendations", window.location.origin);
+  url.searchParams.set("origin_lat", String(originLat));
+  url.searchParams.set("origin_lon", String(originLon));
+  url.searchParams.set("dest_lat", String(destLat));
+  url.searchParams.set("dest_lon", String(destLon));
+  url.searchParams.set("start", start);
+  url.searchParams.set("end", end);
+  if (city) url.searchParams.set("city", city);
+  if (metroOperator) url.searchParams.set("metro_operator", metroOperator);
+  if (horizon) url.searchParams.set("horizon_seconds", horizon);
+  if (topN) url.searchParams.set("top_n", topN);
+
+  const data = await fetchJson(url.toString());
+  renderCandidates(data.candidates);
+  renderCandidateRecommendations(data.recommendations);
+  lastCandidateSelectedPlans = (data?.recommendations?.plans ?? []).map((p) => p.plan);
+}
+
+async function saveCandidatesAsPlans() {
+  if (!lastCandidatePlans || lastCandidatePlans.length === 0) {
+    throw new Error("No candidates to save. Generate candidates first.");
+  }
+  const url = new URL("/commute/plans/save", window.location.origin);
+  const res = await postJson(url.toString(), { plans: lastCandidatePlans });
+  alert(`Saved ${res.saved} plans to ${res.path}.`);
+}
+
+async function saveTopCandidatesAsPlans() {
+  if (!lastCandidateSelectedPlans || lastCandidateSelectedPlans.length === 0) {
+    throw new Error("No scored candidates to save. Score candidates first.");
+  }
+  const url = new URL("/commute/plans/save", window.location.origin);
+  const res = await postJson(url.toString(), { plans: lastCandidateSelectedPlans });
+  alert(`Saved ${res.saved} plans to ${res.path}.`);
+}
+
 async function loadCommuteRecommendations() {
   const status = qs("commuteStatus");
   if (status) status.value = "Loading...";
@@ -520,6 +752,42 @@ async function main() {
   qs("loadBtn").addEventListener("click", async () => {
     try {
       await loadMetrics();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("candidatesBtn").addEventListener("click", async () => {
+    try {
+      await loadCandidates();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("scoreCandidatesBtn").addEventListener("click", async () => {
+    try {
+      await scoreCandidates();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("saveTopCandidatesBtn").addEventListener("click", async () => {
+    try {
+      await saveTopCandidatesAsPlans();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("saveCandidatesBtn").addEventListener("click", async () => {
+    try {
+      await saveCandidatesAsPlans();
     } catch (e) {
       console.error(e);
       alert(e.message || String(e));

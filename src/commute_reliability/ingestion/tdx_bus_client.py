@@ -87,6 +87,9 @@ class TdxBusClient:
         assert last_error is not None
         raise last_error
 
+    def request_json(self, method: str, path: str, params: dict[str, Any] | None = None) -> Any:
+        return self._request(method, path, params)
+
     def list_routes(self, city: str | None = None) -> list[dict[str, Any]]:
         city = city or self._settings.tdx.default_city
         data = self._request(
@@ -127,4 +130,3 @@ class TdxBusClient:
         if not isinstance(data, list):
             raise RuntimeError(f"Unexpected ETA response type: {type(data).__name__}")
         return data
-

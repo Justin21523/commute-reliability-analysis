@@ -11,6 +11,7 @@ tdx:
   base_url: "https://tdx.transportdata.tw"
   auth_url: "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token"
   default_city: Taipei
+  default_metro_operator: TRTC
   client_id_env: TDX_CLIENT_ID
   client_secret_env: TDX_CLIENT_SECRET
   request_timeout_seconds: 20
@@ -24,9 +25,12 @@ storage:
 cache:
   routes_ttl_seconds: 86400
   route_stops_ttl_seconds: 86400
+  metro_stations_ttl_seconds: 86400
 
 ingestion:
   eta_snapshot_interval_seconds: 30
+  eta_multi_cycle_interval_seconds: 60
+  eta_multi_between_routes_seconds: 1
   retention_days: 14
 
 analytics:
@@ -82,4 +86,20 @@ commute:
   weights:
     bus_reliability: 0.6
     transfer_reliability: 0.4
+  plans_path: configs/commute_plans.generated.yaml
   plans: []
+
+candidates:
+  bus_direct:
+    enabled: true
+    origin_radius_meters: 600
+    destination_radius_meters: 600
+    max_candidates: 80
+    max_candidates_per_route: 1
+  bus_to_metro:
+    enabled: true
+    metro_operator: null
+    origin_radius_meters: 600
+    station_radius_meters: 400
+    max_candidates: 120
+    max_candidates_per_station: 12

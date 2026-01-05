@@ -25,6 +25,7 @@ class TdxConfig(BaseModel):
         "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token"
     )
     default_city: str = "Taipei"
+    default_metro_operator: str = "TRTC"
     client_id_env: str = "TDX_CLIENT_ID"
     client_secret_env: str = "TDX_CLIENT_SECRET"
     request_timeout_seconds: float = 20.0
@@ -40,10 +41,13 @@ class StorageConfig(BaseModel):
 class CacheConfig(BaseModel):
     routes_ttl_seconds: int = 60 * 60 * 24
     route_stops_ttl_seconds: int = 60 * 60 * 24
+    metro_stations_ttl_seconds: int = 60 * 60 * 24
 
 
 class IngestionConfig(BaseModel):
     eta_snapshot_interval_seconds: int = 30
+    eta_multi_cycle_interval_seconds: int = 60
+    eta_multi_between_routes_seconds: int = 1
     retention_days: int = 14
 
 
@@ -125,6 +129,10 @@ class CommuteTransferSegment(BaseModel):
     walking_seconds: int | None = None
     platform_buffer_seconds: int | None = None
     headway_seconds: int | None = None
+    to_mode: str | None = Field(default=None, description="Optional: next mode (e.g., metro).")
+    to_operator: str | None = Field(default=None, description="Optional: next operator (e.g., TRTC).")
+    to_station_id: str | None = Field(default=None, description="Optional: metro StationID.")
+    to_station_name_zh: str | None = Field(default=None, description="Optional: metro station name (Zh_tw).")
 
 
 class CommuteLeg(BaseModel):
@@ -156,7 +164,30 @@ class CommuteConfig(BaseModel):
     default_transfer_buffer_seconds: float = 300.0
     transfer_penalty_points_per_transfer: float = 0.0
     weights: CommuteWeights = Field(default_factory=CommuteWeights)
+    plans_path: str | None = Field(default=None, description="Optional YAML file path containing commute plans.")
     plans: list[CommutePlan] = Field(default_factory=list)
+
+
+class CandidateBusDirectConfig(BaseModel):
+    enabled: bool = True
+    origin_radius_meters: float = 600.0
+    destination_radius_meters: float = 600.0
+    max_candidates: int = 80
+    max_candidates_per_route: int = 1
+
+
+class CandidateBusToMetroConfig(BaseModel):
+    enabled: bool = True
+    metro_operator: str | None = None
+    origin_radius_meters: float = 600.0
+    station_radius_meters: float = 400.0
+    max_candidates: int = 120
+    max_candidates_per_station: int = 12
+
+
+class CandidateConfig(BaseModel):
+    bus_direct: CandidateBusDirectConfig = Field(default_factory=CandidateBusDirectConfig)
+    bus_to_metro: CandidateBusToMetroConfig = Field(default_factory=CandidateBusToMetroConfig)
 
 
 class Settings(BaseModel):
@@ -170,6 +201,7 @@ class Settings(BaseModel):
     transfer_risk: TransferRiskConfig = Field(default_factory=TransferRiskConfig)
     ranking: RankingConfig = Field(default_factory=RankingConfig)
     commute: CommuteConfig = Field(default_factory=CommuteConfig)
+    candidates: CandidateConfig = Field(default_factory=CandidateConfig)
 
 
 def load_settings(config_path: str | Path | None = None) -> Settings:
@@ -184,6 +216,29 @@ def load_settings(config_path: str | Path | None = None) -> Settings:
     raw: dict[str, Any]
     with path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}
+
+    commute = raw.get("commute") if isinstance(raw, dict) else None
+    if isinstance(commute, dict):
+        plans_path = commute.get("plans_path")
+        if isinstance(plans_path, str) and plans_path.strip():
+            p = Path(plans_path)
+            if not p.is_absolute():
+                if p.parent == Path("."):
+                    p = (path.parent / p).resolve()
+                else:
+                    p = p.resolve()
+                commute["plans_path"] = str(p)
+            if p.exists():
+                with p.open("r", encoding="utf-8") as pf:
+                    overlay = yaml.safe_load(pf) or {}
+                if isinstance(overlay, dict) and "commute" in overlay:
+                    overlay_commute = overlay.get("commute") or {}
+                    if isinstance(overlay_commute, dict) and "plans" in overlay_commute:
+                        commute["plans"] = overlay_commute.get("plans") or []
+                elif isinstance(overlay, dict) and "plans" in overlay:
+                    commute["plans"] = overlay.get("plans") or []
+                elif isinstance(overlay, list):
+                    commute["plans"] = overlay
 
     return Settings.model_validate(raw)
 
