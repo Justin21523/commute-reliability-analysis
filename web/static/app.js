@@ -204,6 +204,54 @@ function renderTransferRisk(data) {
   recEl.innerHTML = html || "<p class='hint'>No transfer risk data.</p>";
 }
 
+function renderBusRanking(data) {
+  const container = qs("rankingTable");
+  const details = qs("rankingDetails");
+  if (details) details.textContent = "";
+
+  const routes = data?.routes ?? [];
+  if (!routes.length) {
+    container.innerHTML = "<p class='hint'>No ranked routes. Collect ETA snapshots first.</p>";
+    return;
+  }
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  thead.innerHTML =
+    "<tr><th>Route</th><th>Score</th><th>Evaluations</th><th>MAE</th><th>Abs P90</th><th>Bias</th></tr>";
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const r of routes) {
+    const tr = document.createElement("tr");
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => {
+      if (details) details.textContent = JSON.stringify(r, null, 2);
+    });
+
+    const routeLabel = safeText(r.route_name_zh || r.route_id);
+    const score = r.score === null || r.score === undefined ? "—" : String(r.score.toFixed(1));
+    const evals = safeText(r.evaluations ?? "");
+    const mae = fmtSeconds(r.metrics?.mae_seconds ?? null);
+    const absP90 = fmtSeconds(r.metrics?.abs_error_percentile_seconds ?? null);
+    const bias = fmtSeconds(r.metrics?.bias_mean_seconds ?? null);
+
+    const values = [routeLabel, score, evals, mae, absP90, bias];
+    for (const v of values) {
+      const td = document.createElement("td");
+      td.textContent = safeText(v);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  container.innerHTML = "";
+  container.appendChild(table);
+
+  if (details) details.textContent = JSON.stringify(routes[0], null, 2);
+}
+
 async function loadRoutes({ refresh }) {
   const city = qs("cityInput").value.trim();
   const url = new URL("/bus/routes", window.location.origin);
@@ -328,6 +376,29 @@ async function loadTransferRisk() {
   renderTransferRisk(data);
 }
 
+async function loadBusRanking() {
+  const city = qs("cityInput").value.trim();
+  const start = qs("startInput").value;
+  const end = qs("endInput").value;
+  const horizon = qs("horizonInput").value;
+
+  const topN = qs("rankTopNInput").value;
+  const minObs = qs("rankMinObsInput").value;
+
+  if (!start || !end) throw new Error("Provide start/end.");
+
+  const url = new URL("/ranking/bus", window.location.origin);
+  url.searchParams.set("start", start);
+  url.searchParams.set("end", end);
+  if (city) url.searchParams.set("city", city);
+  if (horizon) url.searchParams.set("horizon_seconds", horizon);
+  if (topN) url.searchParams.set("top_n", topN);
+  if (minObs) url.searchParams.set("min_observations", minObs);
+
+  const data = await fetchJson(url.toString());
+  renderBusRanking(data);
+}
+
 async function main() {
   initDateRange();
   await loadRoutes({ refresh: false });
@@ -355,6 +426,15 @@ async function main() {
   qs("loadBtn").addEventListener("click", async () => {
     try {
       await loadMetrics();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || String(e));
+    }
+  });
+
+  qs("rankBtn").addEventListener("click", async () => {
+    try {
+      await loadBusRanking();
     } catch (e) {
       console.error(e);
       alert(e.message || String(e));

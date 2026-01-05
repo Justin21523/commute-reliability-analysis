@@ -75,6 +75,36 @@ class TransferRiskConfig(BaseModel):
     buffer_targets_miss_probability: list[float] = Field(default_factory=lambda: [0.2, 0.1, 0.05])
 
 
+class BusRankingWeights(BaseModel):
+    mae: float = 0.45
+    abs_percentile: float = 0.45
+    bias_abs: float = 0.10
+
+
+class BusRankingThresholdsSeconds(BaseModel):
+    mae_good: float = 30.0
+    mae_bad: float = 180.0
+    abs_percentile_good: float = 60.0
+    abs_percentile_bad: float = 300.0
+    bias_abs_good: float = 15.0
+    bias_abs_bad: float = 120.0
+
+
+class BusRankingConfig(BaseModel):
+    top_n_default: int = 20
+    candidate_min_observations: int = 200
+    min_evaluations: int = 30
+    score_scale: int = 100
+    abs_error_percentile: int = 90
+    sample_size_full_score_at: int = 200
+    weights: BusRankingWeights = Field(default_factory=BusRankingWeights)
+    thresholds_seconds: BusRankingThresholdsSeconds = Field(default_factory=BusRankingThresholdsSeconds)
+
+
+class RankingConfig(BaseModel):
+    bus: BusRankingConfig = Field(default_factory=BusRankingConfig)
+
+
 class Settings(BaseModel):
     app: AppConfig = Field(default_factory=AppConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
@@ -84,6 +114,7 @@ class Settings(BaseModel):
     ingestion: IngestionConfig = Field(default_factory=IngestionConfig)
     analytics: AnalyticsConfig = Field(default_factory=AnalyticsConfig)
     transfer_risk: TransferRiskConfig = Field(default_factory=TransferRiskConfig)
+    ranking: RankingConfig = Field(default_factory=RankingConfig)
 
 
 def load_settings(config_path: str | Path | None = None) -> Settings:

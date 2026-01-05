@@ -70,6 +70,14 @@ This MVP defines bus→metro transfer miss risk using historical ETA error sampl
 
 Endpoint: `GET /transfer/risk`
 
+## Reliability Ranking (Baseline)
+
+This MVP supports simple reliability ranking for bus routes based on ETA accuracy metrics:
+- Score uses a weighted combination of MAE, absolute error percentile, and absolute bias
+- A sample-size factor reduces scores when evaluation counts are low
+
+Endpoint: `GET /ranking/bus`
+
 ## Project Layout (Layered)
 
 - `src/commute_reliability/ingestion/`: TDX clients + snapshot collection

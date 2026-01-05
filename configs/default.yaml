@@ -54,3 +54,23 @@ transfer_risk:
   min_samples: 30
   risk_score_scale: 100
   buffer_targets_miss_probability: [0.2, 0.1, 0.05]
+
+ranking:
+  bus:
+    top_n_default: 20
+    candidate_min_observations: 200
+    min_evaluations: 30
+    score_scale: 100
+    abs_error_percentile: 90
+    sample_size_full_score_at: 200
+    weights:
+      mae: 0.45
+      abs_percentile: 0.45
+      bias_abs: 0.10
+    thresholds_seconds:
+      mae_good: 30
+      mae_bad: 180
+      abs_percentile_good: 60
+      abs_percentile_bad: 300
+      bias_abs_good: 15
+      bias_abs_bad: 120

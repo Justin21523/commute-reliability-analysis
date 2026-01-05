@@ -70,6 +70,37 @@
       </section>
 
       <section class="card">
+        <h2>Most Reliable Routes (Bus)</h2>
+        <div class="grid">
+          <label>
+            Top N
+            <input id="rankTopNInput" type="number" min="1" max="200" step="1" value="20" />
+          </label>
+          <label>
+            Min observations
+            <input id="rankMinObsInput" type="number" min="0" max="1000000" step="50" value="200" />
+          </label>
+          <label>
+            Notes
+            <input
+              id="rankNote"
+              type="text"
+              value="Ranks by MAE/Abs P90/Bias with sample-size factor (configurable)"
+              disabled
+            />
+          </label>
+        </div>
+        <div class="actions">
+          <button id="rankBtn" class="secondary">Rank routes</button>
+        </div>
+        <div id="rankingTable"></div>
+        <details class="details">
+          <summary>Selected route breakdown</summary>
+          <pre id="rankingDetails"></pre>
+        </details>
+      </section>
+
+      <section class="card">
         <h2>Overall</h2>
         <div id="overallGrid" class="metrics"></div>
         <p class="hint">

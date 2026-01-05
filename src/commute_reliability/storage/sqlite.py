@@ -303,3 +303,36 @@ class SQLiteStore:
         with self.connect() as conn:
             rows = conn.execute(sql, tuple(params)).fetchall()
         return [dict(r) for r in rows]
+
+    def list_routes_with_observations(
+        self,
+        *,
+        city: str,
+        start_iso: str,
+        end_iso: str,
+        min_observations: int = 0,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        sql = """
+            SELECT
+              o.route_uid AS route_uid,
+              COALESCE(MAX(r.route_name_zh), MAX(o.route_name_zh)) AS route_name_zh,
+              COUNT(*) AS observation_count
+            FROM bus_eta_observations o
+            LEFT JOIN bus_routes r
+              ON r.city = o.city AND r.route_uid = o.route_uid
+            WHERE o.city = ?
+              AND o.captured_at >= ?
+              AND o.captured_at <= ?
+            GROUP BY o.route_uid
+            HAVING COUNT(*) >= ?
+            ORDER BY observation_count DESC
+        """
+        params: list[Any] = [city, start_iso, end_iso, int(min_observations)]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+
+        with self.connect() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        return [dict(r) for r in rows]
