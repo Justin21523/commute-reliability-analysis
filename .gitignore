@@ -8,6 +8,7 @@ __pycache__/
 
 .env
 data/
+configs/commute_plans.generated.yaml
 
 dist/
 build/
