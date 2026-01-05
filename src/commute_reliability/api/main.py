@@ -15,7 +15,9 @@ from commute_reliability.api.routers import (
     commute_router,
     eta_router,
     metro_router,
+    ops_router,
     ranking_router,
+    settings_router,
     transfer_router,
 )
 from commute_reliability.config import load_settings
@@ -48,6 +50,13 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     def _shutdown():
+        ops = getattr(app.state, "ops_manager", None)
+        if ops is not None:
+            try:
+                ops.stop_all()
+            except Exception:  # pragma: no cover
+                logger.exception("Failed to stop ops manager")
+
         bus_client = getattr(app.state, "tdx_client", None)
         if bus_client is not None:
             try:
@@ -66,7 +75,9 @@ def create_app() -> FastAPI:
     app.include_router(commute_router)
     app.include_router(eta_router)
     app.include_router(metro_router)
+    app.include_router(ops_router)
     app.include_router(ranking_router)
+    app.include_router(settings_router)
     app.include_router(transfer_router)
     return app
 

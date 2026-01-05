@@ -48,6 +48,16 @@ Open:
 - Dashboard: `http://127.0.0.1:8000/`
 - OpenAPI: `http://127.0.0.1:8000/docs`
 
+## Control Center (Dashboard)
+
+The dashboard includes a Control Center panel for operational workflows:
+- Cache status + background jobs status (`/cache/status`, `/ops/status`)
+- One-click cache + ETA polling (background threads via `/ops/*`)
+- Runtime settings patch (apply without restart via `/settings/apply`)
+- Save an overrides file (gitignored) and reuse on restart via `COMMUTE_REL_CONFIG=configs/overrides.local.yaml`
+- Command palette (`Ctrl/Cmd+K`) + hotkeys modal (`?`)
+- Coordinate nudge controls (Unity-style `W/A/S/D`) for candidate generation tuning
+
 ## Collect ETA Snapshots (for analytics)
 
 The analytics endpoints require stored ETA observations.
@@ -63,6 +73,10 @@ Poll multiple routes in a loop:
 ```bash
 python -m commute_reliability.ingestion.poll_eta_multi --route-id <RouteUID> --route-id <RouteUID> --minutes 30
 ```
+
+You can also start/stop multi-route polling from the dashboard via:
+- `POST /ops/poll_eta_multi/start`
+- `POST /ops/poll_eta_multi/stop`
 
 ## ETA Accuracy Method (Baseline Proxy)
 
@@ -144,6 +158,12 @@ Endpoints:
 - `POST /commute/plans/save` (persist selected candidates as configured plans)
 - `GET /cache/status` (inspect cache row counts)
 - `GET /metro/stations` (list/refresh station metadata)
+- `GET /ops/status` (inspect background jobs)
+- `POST /ops/cache/bus_city/start|stop` (cache routes + stops-of-route per city)
+- `POST /ops/cache/metro/start` (cache metro station metadata)
+- `POST /ops/poll_eta_multi/start|stop` (poll ETA snapshots in a background loop)
+- `GET /settings` (inspect current runtime settings)
+- `POST /settings/apply` (deep-merge a validated settings patch; optional YAML persist)
 
 Workflow CLI (no API required):
 

@@ -17,6 +17,136 @@
       </header>
 
       <section class="card">
+        <h2>Control Center</h2>
+        <div class="grid">
+          <label>
+            Cache status
+            <input id="cacheStatusInput" type="text" value="Idle" disabled />
+          </label>
+          <label>
+            Ops status
+            <input id="opsStatusInput" type="text" value="Idle" disabled />
+          </label>
+          <label>
+            Command palette
+            <input id="paletteHint" type="text" value="Ctrl+K" disabled />
+          </label>
+        </div>
+        <div class="actions">
+          <button id="paletteBtn" class="secondary">Command palette</button>
+          <button id="hotkeysBtn" class="secondary">Hotkeys</button>
+          <button id="refreshStatusBtn" class="secondary">Refresh status</button>
+        </div>
+        <details class="details">
+          <summary>Ops: cache & polling</summary>
+          <div class="grid">
+            <label>
+              City
+              <input id="opsCityInput" type="text" placeholder="Taipei" />
+            </label>
+            <label>
+              Metro operator
+              <input id="opsMetroOperatorInput" type="text" placeholder="TRTC" />
+            </label>
+            <label>
+              Refresh
+              <select id="opsRefreshSelect">
+                <option value="false">No</option>
+                <option value="true">Yes</option>
+              </select>
+            </label>
+            <label>
+              Cache bus max routes
+              <input id="opsCacheMaxRoutesInput" type="number" min="0" step="1" value="0" />
+            </label>
+            <label>
+              Cache bus sleep (sec)
+              <input id="opsCacheSleepInput" type="number" min="0" step="0.1" value="0.2" />
+            </label>
+            <label>
+              Poll cycle interval (sec)
+              <input id="opsPollCycleInput" type="number" min="0" step="1" placeholder="Use config default" />
+            </label>
+            <label>
+              Poll between routes (sec)
+              <input id="opsPollBetweenInput" type="number" min="0" step="1" placeholder="Use config default" />
+            </label>
+            <label>
+              Poll routes (RouteUIDs, optional)
+              <input id="opsPollRoutesInput" type="text" placeholder="Comma-separated RouteUIDs" />
+            </label>
+            <label>
+              Poll from saved plans
+              <select id="opsPollFromPlansSelect">
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button id="opsCacheBusBtn" class="secondary">Cache bus city</button>
+            <button id="opsStopCacheBusBtn" class="secondary">Stop bus cache</button>
+            <button id="opsCacheMetroBtn" class="secondary">Cache metro</button>
+            <button id="opsStartPollBtn" class="secondary">Start ETA polling</button>
+            <button id="opsStopPollBtn" class="secondary">Stop ETA polling</button>
+          </div>
+          <div id="opsDetails" class="hint"></div>
+          <details class="details">
+            <summary>Raw ops status JSON</summary>
+            <pre id="opsStatusJson"></pre>
+          </details>
+        </details>
+
+        <details class="details">
+          <summary>Runtime settings (apply without restart)</summary>
+          <div class="grid">
+            <label>
+              Candidates: origin radius (m)
+              <input id="cfgOriginRadiusInput" type="number" min="0" step="10" />
+            </label>
+            <label>
+              Candidates: destination radius (m)
+              <input id="cfgDestRadiusInput" type="number" min="0" step="10" />
+            </label>
+            <label>
+              Candidates: transfer radius (m)
+              <input id="cfgTransferRadiusInput" type="number" min="0" step="10" />
+            </label>
+            <label>
+              Candidates: max (direct)
+              <input id="cfgMaxDirectInput" type="number" min="0" step="1" />
+            </label>
+            <label>
+              Candidates: max (bus→bus)
+              <input id="cfgMaxBusToBusInput" type="number" min="0" step="1" />
+            </label>
+            <label>
+              Candidates: max (bus→metro)
+              <input id="cfgMaxBusToMetroInput" type="number" min="0" step="1" />
+            </label>
+            <label>
+              Commute weights: bus
+              <input id="cfgCommuteWeightBusInput" type="number" min="0" step="0.05" />
+            </label>
+            <label>
+              Commute weights: transfer
+              <input id="cfgCommuteWeightTransferInput" type="number" min="0" step="0.05" />
+            </label>
+            <label>
+              Transfer buffer default (sec)
+              <input id="cfgTransferBufferInput" type="number" min="0" step="30" />
+            </label>
+          </div>
+          <div class="actions">
+            <button id="cfgLoadBtn" class="secondary">Load current</button>
+            <button id="cfgApplyBtn" class="secondary">Apply runtime</button>
+            <button id="cfgSaveBtn" class="secondary">Save to overrides file</button>
+          </div>
+          <div id="cfgStatus" class="hint"></div>
+        </details>
+      </section>
+
+      <section class="card">
         <h2>Query</h2>
         <div class="grid">
           <label>
@@ -93,6 +223,17 @@
             <input id="metroOperatorInput" type="text" placeholder="TRTC" />
           </label>
           <label>
+            Nudge step (m)
+            <input id="coordNudgeMetersInput" type="number" min="1" step="1" value="20" />
+          </label>
+          <label>
+            Nudge target
+            <select id="coordNudgeTargetSelect">
+              <option value="origin">Origin</option>
+              <option value="dest">Destination</option>
+            </select>
+          </label>
+          <label>
             Top N
             <input id="candidatesTopNInput" type="number" min="1" max="200" step="1" value="20" />
           </label>
@@ -106,6 +247,10 @@
           <button id="scoreCandidatesBtn" class="secondary">Score candidates</button>
           <button id="saveTopCandidatesBtn" class="secondary">Save scored Top N</button>
           <button id="saveCandidatesBtn" class="secondary">Save all as commute plans</button>
+          <button id="nudgeNorthBtn" class="secondary">Nudge ↑</button>
+          <button id="nudgeSouthBtn" class="secondary">Nudge ↓</button>
+          <button id="nudgeWestBtn" class="secondary">Nudge ←</button>
+          <button id="nudgeEastBtn" class="secondary">Nudge →</button>
         </div>
         <div id="candidatesSummary" class="hint"></div>
         <div id="candidatesTable"></div>
@@ -220,6 +365,29 @@
         <div id="stopTable"></div>
       </section>
     </main>
+
+    <div id="modalBackdrop" class="modal-backdrop hidden"></div>
+    <div id="paletteModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Command Palette</h3>
+          <button id="paletteCloseBtn" class="secondary">Close</button>
+        </div>
+        <input id="paletteSearchInput" type="text" placeholder="Type to search commands..." />
+        <div id="paletteList" class="palette-list"></div>
+        <p class="hint">Enter to run • Esc to close</p>
+      </div>
+    </div>
+
+    <div id="hotkeysModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>Hotkeys</h3>
+          <button id="hotkeysCloseBtn" class="secondary">Close</button>
+        </div>
+        <div id="hotkeysList" class="hotkeys-list"></div>
+      </div>
+    </div>
 
     <script src="/static/app.js"></script>
   </body>
