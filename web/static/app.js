@@ -428,7 +428,7 @@ function renderCommuteRecommendations(data) {
   const table = document.createElement("table");
   const thead = document.createElement("thead");
   thead.innerHTML =
-    "<tr><th>Plan</th><th>Score</th><th>Bus score</th><th>Transfer miss</th><th>Notes</th></tr>";
+    "<tr><th>Plan</th><th>Score</th><th>Bus score</th><th>Transfer success</th><th>Transfers</th><th>Extra wait</th><th>Notes</th></tr>";
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
@@ -442,14 +442,19 @@ function renderCommuteRecommendations(data) {
 
     const planLabel = safeText(plan.name || plan.id || "");
     const score = p.score === null || p.score === undefined ? "—" : String(p.score.toFixed(1));
-    const busScore = p.bus?.score_detail?.score === null || p.bus?.score_detail?.score === undefined ? "—" : String(p.bus.score_detail.score.toFixed(1));
-    const missProb =
-      p.transfer?.miss_probability === null || p.transfer?.miss_probability === undefined
+    const busScore = p.bus_score === null || p.bus_score === undefined ? "—" : String(p.bus_score.toFixed(1));
+    const transferSuccess =
+      p.transfer_success_probability === null || p.transfer_success_probability === undefined
         ? "—"
-        : `${(p.transfer.miss_probability * 100).toFixed(1)}%`;
+        : `${(p.transfer_success_probability * 100).toFixed(1)}%`;
+    const transfers = p.transfer_count === null || p.transfer_count === undefined ? "—" : String(p.transfer_count);
+    const extraWait =
+      p.expected_additional_wait_seconds_total === null || p.expected_additional_wait_seconds_total === undefined
+        ? "—"
+        : fmtSeconds(p.expected_additional_wait_seconds_total);
     const notes = (p.notes || []).slice(0, 2).join(" ");
 
-    const values = [planLabel, score, busScore, missProb, notes];
+    const values = [planLabel, score, busScore, transferSuccess, transfers, extraWait, notes];
     for (const v of values) {
       const td = document.createElement("td");
       td.textContent = safeText(v);

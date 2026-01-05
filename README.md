@@ -91,19 +91,28 @@ Example:
 ```yaml
 commute:
   plans:
-    - id: sample_bus_to_metro
-      name: "Sample: Bus → Metro"
+    - id: sample_multi_leg
+      name: "Sample: Bus → Metro → Bus"
       city: Taipei
-      bus:
-        route_id: "<RouteUID>"
-        direction: 0
-        stop_id: "<StopUID>"
-      transfer:
-        enabled: true
-        buffer_seconds: 300
-        headway_seconds: 240
-        walking_seconds: 300
-        platform_buffer_seconds: 60
+      legs:
+        - id: bus_1
+          name: "Bus to MRT"
+          bus:
+            route_id: "<RouteUID_1>"
+            direction: 0
+            stop_id: "<StopUID_transfer_1>"
+          transfer:
+            enabled: true
+            buffer_seconds: 300
+            headway_seconds: 240
+            walking_seconds: 300
+            platform_buffer_seconds: 60
+        - id: bus_2
+          name: "Last-mile bus"
+          bus:
+            route_id: "<RouteUID_2>"
+            direction: 0
+            stop_id: "<StopUID_destination>"
 ```
 
 Endpoints:

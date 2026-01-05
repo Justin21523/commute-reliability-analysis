@@ -29,6 +29,7 @@ def commute_recommendations(
     city: str | None = None,
     top_n: int | None = Query(None, ge=1, le=200),
     horizon_seconds: int | None = Query(None, ge=0, le=3600),
+    plan_id: str | None = Query(None, description="Optional: only evaluate a specific plan id."),
     store: SQLiteStore = Depends(get_store),
 ):
     deps = get_deps(request)
@@ -48,7 +49,7 @@ def commute_recommendations(
             city=city,
             top_n=top_n,
             horizon_seconds=horizon_seconds,
+            plan_id=plan_id,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-

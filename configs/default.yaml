@@ -78,6 +78,7 @@ ranking:
 commute:
   top_n_default: 10
   default_transfer_buffer_seconds: 300
+  transfer_penalty_points_per_transfer: 0
   weights:
     bus_reliability: 0.6
     transfer_reliability: 0.4

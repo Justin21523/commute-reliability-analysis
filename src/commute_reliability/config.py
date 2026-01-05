@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class AppConfig(BaseModel):
@@ -127,18 +127,34 @@ class CommuteTransferSegment(BaseModel):
     headway_seconds: int | None = None
 
 
+class CommuteLeg(BaseModel):
+    id: str | None = None
+    name: str | None = None
+    bus: CommuteBusSegment
+    transfer: CommuteTransferSegment | None = None
+    weight: float | None = Field(default=None, ge=0, description="Optional weighting in plan aggregation.")
+
+
 class CommutePlan(BaseModel):
     id: str
     name: str
     description: str | None = None
     city: str | None = None
-    bus: CommuteBusSegment
-    transfer: CommuteTransferSegment | None = None
+    bus: CommuteBusSegment | None = Field(default=None, description="Legacy single-leg plan.")
+    transfer: CommuteTransferSegment | None = Field(default=None, description="Legacy single-leg plan.")
+    legs: list[CommuteLeg] = Field(default_factory=list, description="Multi-leg plan (preferred).")
+
+    @model_validator(mode="after")
+    def _validate_structure(self):
+        if not self.legs and self.bus is None:
+            raise ValueError("CommutePlan requires either `legs` or legacy `bus`.")
+        return self
 
 
 class CommuteConfig(BaseModel):
     top_n_default: int = 10
     default_transfer_buffer_seconds: float = 300.0
+    transfer_penalty_points_per_transfer: float = 0.0
     weights: CommuteWeights = Field(default_factory=CommuteWeights)
     plans: list[CommutePlan] = Field(default_factory=list)
 
