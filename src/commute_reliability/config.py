@@ -121,6 +121,19 @@ class CommuteBusSegment(BaseModel):
     horizon_seconds: int | None = Field(default=None, description="Optional override for ETA evaluation horizon")
 
 
+class CommuteMetroSegment(BaseModel):
+    operator: str = Field(description="Metro operator (e.g., TRTC).")
+    from_station_id: str = Field(description="Metro StationID (boarding).")
+    to_station_id: str = Field(description="Metro StationID (alighting).")
+    from_station_name_zh: str | None = Field(default=None, description="Optional metro station name (Zh_tw).")
+    to_station_name_zh: str | None = Field(default=None, description="Optional metro station name (Zh_tw).")
+    distance_m: float | None = Field(default=None, ge=0, description="Optional straight-line distance (meters).")
+    travel_seconds: int | None = Field(default=None, ge=0, description="Optional estimated in-vehicle travel seconds.")
+    headway_seconds: int | None = Field(default=None, ge=0, description="Optional assumed headway seconds.")
+    egress_distance_m: float | None = Field(default=None, ge=0, description="Optional walk distance after metro (meters).")
+    egress_walking_seconds: int | None = Field(default=None, ge=0, description="Optional walk seconds after metro.")
+
+
 class CommuteTransferSegment(BaseModel):
     enabled: bool = True
     buffer_seconds: float | None = Field(
@@ -142,9 +155,26 @@ class CommuteTransferSegment(BaseModel):
 class CommuteLeg(BaseModel):
     id: str | None = None
     name: str | None = None
-    bus: CommuteBusSegment
+    mode: str = Field(default="bus", description="Leg mode: bus|metro (baseline).")
+    bus: CommuteBusSegment | None = None
+    metro: CommuteMetroSegment | None = None
     transfer: CommuteTransferSegment | None = None
     weight: float | None = Field(default=None, ge=0, description="Optional weighting in plan aggregation.")
+
+    @model_validator(mode="after")
+    def _validate_mode(self):
+        mode = (self.mode or "").strip().lower()
+        if mode not in {"bus", "metro"}:
+            raise ValueError("CommuteLeg.mode must be one of: bus, metro")
+        if mode == "bus" and self.bus is None:
+            raise ValueError("CommuteLeg.bus is required when mode=bus")
+        if mode == "metro" and self.metro is None:
+            raise ValueError("CommuteLeg.metro is required when mode=metro")
+        if mode == "bus" and self.metro is not None:
+            raise ValueError("CommuteLeg.metro must be null when mode=bus")
+        if mode == "metro" and self.bus is not None:
+            raise ValueError("CommuteLeg.bus must be null when mode=metro")
+        return self
 
 
 class CommutePlan(BaseModel):
@@ -185,6 +215,10 @@ class CandidateBusToMetroConfig(BaseModel):
     metro_operator: str | None = None
     origin_radius_meters: float = 600.0
     station_radius_meters: float = 400.0
+    destination_station_radius_meters: float = 800.0
+    max_destination_stations: int = 6
+    metro_speed_m_per_s: float = 12.0
+    egress_walking_speed_m_per_s: float = 1.2
     max_candidates: int = 120
     max_candidates_per_station: int = 12
 

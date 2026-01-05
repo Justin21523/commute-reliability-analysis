@@ -43,7 +43,8 @@ def _extract_routes_from_plans(settings) -> list[str]:
     for plan in settings.commute.plans:
         if plan.legs:
             for leg in plan.legs:
-                routes.add(leg.bus.route_id)
+                if leg.mode == "bus" and leg.bus is not None:
+                    routes.add(leg.bus.route_id)
         elif plan.bus is not None:
             routes.add(plan.bus.route_id)
     return sorted(routes)
@@ -112,4 +113,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

@@ -53,6 +53,7 @@ def _plan_legs(plan: CommutePlan) -> list[CommuteLeg]:
         CommuteLeg(
             id="leg_1",
             name="Bus leg",
+            mode="bus",
             bus=plan.bus,
             transfer=plan.transfer,
         )
@@ -97,112 +98,165 @@ def recommend_commute_plans(
         bus_scores: list[tuple[float, float]] = []
 
         for idx, leg in enumerate(legs, start=1):
-            bus = leg.bus
-            bus_horizon = bus.horizon_seconds if bus.horizon_seconds is not None else horizon_seconds
+            mode = (leg.mode or "bus").strip().lower()
 
-            eta_report = compute_eta_accuracy_report(
-                settings=settings,
-                store=store,
-                route_uid=bus.route_id,
-                start_utc=start_utc,
-                end_utc=end_utc,
-                city=plan_city,
-                stop_uid=bus.stop_id,
-                direction=bus.direction,
-                horizon_seconds=bus_horizon,
-            )
-            overall = eta_report.get("overall") or {}
-            evaluations = int(overall.get("count") or 0)
-            total_evaluations += evaluations
+            if mode == "bus":
+                bus = leg.bus
+                assert bus is not None
+                bus_horizon = bus.horizon_seconds if bus.horizon_seconds is not None else horizon_seconds
 
-            abs_percentile_seconds = _extract_abs_percentile_seconds(
-                overall=overall,
-                desired_percentile=settings.ranking.bus.abs_error_percentile,
-                fallback_percentiles=[90, 95, 50],
-            )
+                eta_report = compute_eta_accuracy_report(
+                    settings=settings,
+                    store=store,
+                    route_uid=bus.route_id,
+                    start_utc=start_utc,
+                    end_utc=end_utc,
+                    city=plan_city,
+                    stop_uid=bus.stop_id,
+                    direction=bus.direction,
+                    horizon_seconds=bus_horizon,
+                )
+                overall = eta_report.get("overall") or {}
+                evaluations = int(overall.get("count") or 0)
+                total_evaluations += evaluations
 
-            bus_score_detail = score_bus_eta_metrics(
-                settings=settings,
-                mae_seconds=overall.get("mae_seconds"),
-                abs_percentile_seconds=abs_percentile_seconds,
-                bias_mean_seconds=overall.get("bias_mean_seconds"),
-                evaluations=evaluations,
-            )
-            bus_score = float(bus_score_detail.get("score") or 0.0)
-            weight = float(leg.weight) if leg.weight is not None else 1.0
-            bus_scores.append((bus_score, weight))
+                abs_percentile_seconds = _extract_abs_percentile_seconds(
+                    overall=overall,
+                    desired_percentile=settings.ranking.bus.abs_error_percentile,
+                    fallback_percentiles=[90, 95, 50],
+                )
 
-            transfer_detail = None
-            if leg.transfer and leg.transfer.enabled:
-                if not bus.stop_id:
-                    transfer_detail = {
-                        "enabled": True,
-                        "error": f"Leg {idx}: transfer enabled but bus.stop_id is missing.",
+                bus_score_detail = score_bus_eta_metrics(
+                    settings=settings,
+                    mae_seconds=overall.get("mae_seconds"),
+                    abs_percentile_seconds=abs_percentile_seconds,
+                    bias_mean_seconds=overall.get("bias_mean_seconds"),
+                    evaluations=evaluations,
+                )
+                bus_score = float(bus_score_detail.get("score") or 0.0)
+                weight = float(leg.weight) if leg.weight is not None else 1.0
+                bus_scores.append((bus_score, weight))
+
+                transfer_detail = None
+                if leg.transfer and leg.transfer.enabled:
+                    if not bus.stop_id:
+                        transfer_detail = {
+                            "enabled": True,
+                            "error": f"Leg {idx}: transfer enabled but bus.stop_id is missing.",
+                        }
+                    else:
+                        buffer_seconds = (
+                            float(leg.transfer.buffer_seconds)
+                            if leg.transfer.buffer_seconds is not None
+                            else float(cfg.default_transfer_buffer_seconds)
+                        )
+                        headway = (
+                            int(leg.transfer.headway_seconds)
+                            if leg.transfer.headway_seconds is not None
+                            else settings.transfer_risk.default_headway_seconds
+                        )
+                        walking = (
+                            int(leg.transfer.walking_seconds)
+                            if leg.transfer.walking_seconds is not None
+                            else settings.transfer_risk.default_walking_seconds
+                        )
+                        platform = (
+                            int(leg.transfer.platform_buffer_seconds)
+                            if leg.transfer.platform_buffer_seconds is not None
+                            else settings.transfer_risk.default_platform_buffer_seconds
+                        )
+
+                        tr = compute_transfer_risk_report(
+                            settings=settings,
+                            store=store,
+                            route_uid=bus.route_id,
+                            stop_uid=bus.stop_id,
+                            direction=bus.direction,
+                            start_utc=start_utc,
+                            end_utc=end_utc,
+                            city=plan_city,
+                            buffer_seconds=buffer_seconds,
+                            walking_seconds=walking,
+                            platform_buffer_seconds=platform,
+                            headway_seconds=headway,
+                            horizon_seconds=bus_horizon,
+                        )
+                        transfer_detail = tr
+                        transfer_reports.append(tr)
+
+                leg_results.append(
+                    {
+                        "id": leg.id or f"leg_{idx}",
+                        "name": leg.name or f"Leg {idx}",
+                        "mode": "bus",
+                        "bus": {
+                            "route_id": bus.route_id,
+                            "direction": bus.direction,
+                            "stop_id": bus.stop_id,
+                            "evaluations": evaluations,
+                            "metrics": {
+                                "mae_seconds": overall.get("mae_seconds"),
+                                "bias_mean_seconds": overall.get("bias_mean_seconds"),
+                                "abs_error_percentile": settings.ranking.bus.abs_error_percentile,
+                                "abs_error_percentile_seconds": abs_percentile_seconds,
+                            },
+                            "score_detail": bus_score_detail,
+                        },
+                        "metro": None,
+                        "transfer": transfer_detail,
+                        "weight": weight,
                     }
-                else:
-                    buffer_seconds = (
-                        float(leg.transfer.buffer_seconds)
-                        if leg.transfer.buffer_seconds is not None
-                        else float(cfg.default_transfer_buffer_seconds)
-                    )
+                )
+                continue
+
+            if mode == "metro":
+                metro = leg.metro
+                assert metro is not None
+                weight = float(leg.weight) if leg.weight is not None else 1.0
+
+                transfer_detail = None
+                if leg.transfer and leg.transfer.enabled:
                     headway = (
                         int(leg.transfer.headway_seconds)
                         if leg.transfer.headway_seconds is not None
                         else settings.transfer_risk.default_headway_seconds
                     )
-                    walking = (
-                        int(leg.transfer.walking_seconds)
-                        if leg.transfer.walking_seconds is not None
-                        else settings.transfer_risk.default_walking_seconds
-                    )
-                    platform = (
-                        int(leg.transfer.platform_buffer_seconds)
-                        if leg.transfer.platform_buffer_seconds is not None
-                        else settings.transfer_risk.default_platform_buffer_seconds
-                    )
+                    expected_additional_wait = (float(headway) / 2.0) if headway > 0 else None
+                    transfer_detail = {
+                        "city": plan_city,
+                        "mode": "metro_to_next",
+                        "buffer_seconds": leg.transfer.buffer_seconds,
+                        "headway_seconds": headway,
+                        "samples": 0,
+                        "miss_probability": 0.0,
+                        "risk_score": 0.0,
+                        "expected_additional_wait_seconds": expected_additional_wait,
+                        "notes": [
+                            "Baseline assumption: metro arrival uncertainty is not modeled; miss_probability=0.",
+                        ],
+                    }
+                    transfer_reports.append(transfer_detail)
 
-                    tr = compute_transfer_risk_report(
-                        settings=settings,
-                        store=store,
-                        route_uid=bus.route_id,
-                        stop_uid=bus.stop_id,
-                        direction=bus.direction,
-                        start_utc=start_utc,
-                        end_utc=end_utc,
-                        city=plan_city,
-                        buffer_seconds=buffer_seconds,
-                        walking_seconds=walking,
-                        platform_buffer_seconds=platform,
-                        headway_seconds=headway,
-                        horizon_seconds=bus_horizon,
-                    )
-                    transfer_detail = tr
-                    transfer_reports.append(tr)
+                leg_results.append(
+                    {
+                        "id": leg.id or f"leg_{idx}",
+                        "name": leg.name or f"Leg {idx}",
+                        "mode": "metro",
+                        "bus": None,
+                        "metro": metro.model_dump(),
+                        "transfer": transfer_detail,
+                        "weight": weight,
+                    }
+                )
+                continue
 
-            leg_results.append(
-                {
-                    "id": leg.id or f"leg_{idx}",
-                    "name": leg.name or f"Leg {idx}",
-                    "bus": {
-                        "route_id": bus.route_id,
-                        "direction": bus.direction,
-                        "stop_id": bus.stop_id,
-                        "evaluations": evaluations,
-                        "metrics": {
-                            "mae_seconds": overall.get("mae_seconds"),
-                            "bias_mean_seconds": overall.get("bias_mean_seconds"),
-                            "abs_error_percentile": settings.ranking.bus.abs_error_percentile,
-                            "abs_error_percentile_seconds": abs_percentile_seconds,
-                        },
-                        "score_detail": bus_score_detail,
-                    },
-                    "transfer": transfer_detail,
-                    "weight": weight,
-                }
-            )
+            raise ValueError(f"Unsupported leg mode: {mode}")
 
-        sum_w = sum(w for _, w in bus_scores) or 1.0
-        bus_score_agg = sum(score * w for score, w in bus_scores) / sum_w
+        if bus_scores:
+            sum_w = sum(w for _, w in bus_scores) or 1.0
+            bus_score_agg = sum(score * w for score, w in bus_scores) / sum_w
+        else:
+            bus_score_agg = 0.0
 
         transfer_miss_probs = [
             float(tr.get("miss_probability"))
@@ -245,6 +299,10 @@ def recommend_commute_plans(
             f"Transfer success probability uses Π(1 - miss_probability) across transfers (buffer-based).",
             f"Final score weights: bus={bw:.2f}, transfer={tw:.2f}, transfers={transfer_count}.",
         ]
+        if any((lr.get("mode") == "metro") for lr in leg_results):
+            explanations.append(
+                "Metro legs are baseline-modeled and are not scored from delay distributions yet."
+            )
         if cfg.transfer_penalty_points_per_transfer:
             explanations.append(
                 f"Penalty: {cfg.transfer_penalty_points_per_transfer} points per transfer."

@@ -264,9 +264,15 @@ def generate_bus_to_metro_candidates(
     city: str,
     origin_lat: float,
     origin_lon: float,
+    dest_lat: float,
+    dest_lon: float,
     metro_operator: str,
     origin_radius_m: float,
     station_radius_m: float,
+    destination_station_radius_m: float,
+    max_destination_stations: int,
+    metro_speed_m_per_s: float,
+    egress_walking_speed_m_per_s: float,
     max_candidates: int,
     max_candidates_per_station: int,
     route_stop_rows: list[dict[str, Any]] | None = None,
@@ -283,6 +289,36 @@ def generate_bus_to_metro_candidates(
     used_ids: dict[str, int] = {}
     seq_penalty = float(settings.candidates.scoring.sequence_penalty_per_stop)
     station_penalty = float(settings.candidates.scoring.station_distance_penalty_per_meter)
+    metro_speed = max(0.1, float(metro_speed_m_per_s))
+    walking_speed = max(0.1, float(egress_walking_speed_m_per_s))
+
+    dest_station_candidates: list[tuple[float, dict[str, Any]]] = []
+    for st in stations:
+        st_lat = _as_float(st.get("latitude"))
+        st_lon = _as_float(st.get("longitude"))
+        if st_lat is None or st_lon is None:
+            continue
+        d = haversine_meters(dest_lat, dest_lon, st_lat, st_lon)
+        if destination_station_radius_m and d > destination_station_radius_m:
+            continue
+        dest_station_candidates.append((d, st))
+
+    dest_station_candidates.sort(key=lambda x: x[0])
+    if not dest_station_candidates:
+        # Fallback: pick closest stations if none are within the configured radius.
+        closest: list[tuple[float, dict[str, Any]]] = []
+        for st in stations:
+            st_lat = _as_float(st.get("latitude"))
+            st_lon = _as_float(st.get("longitude"))
+            if st_lat is None or st_lon is None:
+                continue
+            closest.append((haversine_meters(dest_lat, dest_lon, st_lat, st_lon), st))
+        closest.sort(key=lambda x: x[0])
+        dest_station_candidates = closest
+
+    dest_stations = [
+        st for _, st in dest_station_candidates[: max(1, int(max_destination_stations or 1))]
+    ]
 
     for st in stations:
         st_lat = _as_float(st.get("latitude"))
@@ -326,50 +362,93 @@ def generate_bus_to_metro_candidates(
                 continue
 
             o, sref = best
-            per_station[station_uid] = per_station.get(station_uid, 0) + 1
-            if per_station[station_uid] >= max_candidates_per_station:
+            walk_entry_m = haversine_meters(sref.lat, sref.lon, st_lat, st_lon)
+            walk_entry_s = int(math.ceil(walk_entry_m / walking_speed))
+
+            for st2 in dest_stations:
+                st2_lat = _as_float(st2.get("latitude"))
+                st2_lon = _as_float(st2.get("longitude"))
+                if st2_lat is None or st2_lon is None:
+                    continue
+
+                station2_uid = str(st2.get("station_uid") or "")
+                station2_id = str(st2.get("station_id") or station2_uid)
+                station2_name_zh = st2.get("station_name_zh")
+
+                d_metro = haversine_meters(st_lat, st_lon, st2_lat, st2_lon)
+                travel_seconds = int(math.ceil(d_metro / metro_speed))
+                d_egress = haversine_meters(dest_lat, dest_lon, st2_lat, st2_lon)
+                egress_seconds = int(math.ceil(d_egress / walking_speed))
+
+                per_station[station_uid] = per_station.get(station_uid, 0) + 1
+                if per_station[station_uid] > max_candidates_per_station:
+                    break
+
+                base_id = _slug(
+                    f"auto_bus_to_metro_{route_uid}_d{direction}_{station_id}_to_{station2_id}_{sref.stop_uid}"
+                )
+                used_ids[base_id] = used_ids.get(base_id, 0) + 1
+                plan_id = base_id if used_ids[base_id] == 1 else f"{base_id}_{used_ids[base_id]}"
+                name = f"Bus → Metro: {route_uid} (D{direction}) to {station2_name_zh or station2_id}"
+                desc = (
+                    f"Bus to metro {station_name_zh or station_id}, ride metro to {station2_name_zh or station2_id}. "
+                    f"Origin stop {o.stop_name_zh or o.stop_uid} ({o.dist_m:.0f}m) → "
+                    f"Transfer stop {sref.stop_name_zh or sref.stop_uid} ({sref.dist_m:.0f}m from station). "
+                    f"Egress walk {d_egress:.0f}m."
+                )
+
+                plan = CommutePlan(
+                    id=plan_id,
+                    name=name,
+                    description=desc,
+                    city=city,
+                    legs=[
+                        CommuteLeg(
+                            id="leg_1",
+                            name="Bus to metro",
+                            bus={
+                                "route_id": route_uid,
+                                "direction": direction,
+                                "stop_id": sref.stop_uid,
+                            },
+                            transfer={
+                                "enabled": True,
+                                "buffer_seconds": settings.commute.default_transfer_buffer_seconds,
+                                "headway_seconds": settings.transfer_risk.default_headway_seconds,
+                                "walking_seconds": walk_entry_s,
+                                "platform_buffer_seconds": settings.transfer_risk.default_platform_buffer_seconds,
+                                "to_mode": "metro",
+                                "to_operator": metro_operator,
+                                "to_station_id": station_id,
+                                "to_station_name_zh": station_name_zh,
+                                "walking_distance_m": walk_entry_m,
+                            },
+                        ),
+                        CommuteLeg(
+                            id="leg_2",
+                            name="Metro",
+                            mode="metro",
+                            metro={
+                                "operator": metro_operator,
+                                "from_station_id": station_id,
+                                "to_station_id": station2_id,
+                                "from_station_name_zh": station_name_zh,
+                                "to_station_name_zh": station2_name_zh,
+                                "distance_m": d_metro,
+                                "travel_seconds": travel_seconds,
+                                "headway_seconds": settings.transfer_risk.default_headway_seconds,
+                                "egress_distance_m": d_egress,
+                                "egress_walking_seconds": egress_seconds,
+                            },
+                        ),
+                    ],
+                ).model_dump()
+
+                total_penalty = station_penalty * (d_station + d_metro + d_egress)
+                candidates.append((best_score + total_penalty, plan))
+
+            if per_station.get(station_uid, 0) >= max_candidates_per_station:
                 break
-
-            base_id = _slug(f"auto_bus_to_metro_{station_id}_{route_uid}_d{direction}_{sref.stop_uid}")
-            used_ids[base_id] = used_ids.get(base_id, 0) + 1
-            plan_id = base_id if used_ids[base_id] == 1 else f"{base_id}_{used_ids[base_id]}"
-            name = f"Bus → Metro: {route_uid} (D{direction}) to {station_name_zh or station_id}"
-            desc = (
-                f"Bus to metro station {station_name_zh or station_id}. "
-                f"Origin stop {o.stop_name_zh or o.stop_uid} ({o.dist_m:.0f}m) → "
-                f"Transfer stop {sref.stop_name_zh or sref.stop_uid} ({sref.dist_m:.0f}m from station)."
-            )
-
-            plan = CommutePlan(
-                id=plan_id,
-                name=name,
-                description=desc,
-                city=city,
-                legs=[
-                    CommuteLeg(
-                        id="leg_1",
-                        name="Bus to metro",
-                        bus={
-                            "route_id": route_uid,
-                            "direction": direction,
-                            "stop_id": sref.stop_uid,
-                        },
-                        transfer={
-                            "enabled": True,
-                            "buffer_seconds": settings.commute.default_transfer_buffer_seconds,
-                            "headway_seconds": settings.transfer_risk.default_headway_seconds,
-                            "walking_seconds": settings.transfer_risk.default_walking_seconds,
-                            "platform_buffer_seconds": settings.transfer_risk.default_platform_buffer_seconds,
-                            "to_mode": "metro",
-                            "to_operator": metro_operator,
-                            "to_station_id": station_id,
-                            "to_station_name_zh": station_name_zh,
-                        },
-                    )
-                ],
-            ).model_dump()
-
-            candidates.append((best_score + station_penalty * d_station, plan))
 
     candidates.sort(key=lambda x: x[0])
     return [p for _, p in candidates[: max(0, int(max_candidates))]]
@@ -600,9 +679,15 @@ def generate_commute_candidates(
                 city=city,
                 origin_lat=origin_lat,
                 origin_lon=origin_lon,
+                dest_lat=dest_lat,
+                dest_lon=dest_lon,
                 metro_operator=metro_operator,
                 origin_radius_m=settings.candidates.bus_to_metro.origin_radius_meters,
                 station_radius_m=settings.candidates.bus_to_metro.station_radius_meters,
+                destination_station_radius_m=settings.candidates.bus_to_metro.destination_station_radius_meters,
+                max_destination_stations=settings.candidates.bus_to_metro.max_destination_stations,
+                metro_speed_m_per_s=settings.candidates.bus_to_metro.metro_speed_m_per_s,
+                egress_walking_speed_m_per_s=settings.candidates.bus_to_metro.egress_walking_speed_m_per_s,
                 max_candidates=settings.candidates.bus_to_metro.max_candidates,
                 max_candidates_per_station=settings.candidates.bus_to_metro.max_candidates_per_station,
                 route_stop_rows=route_stop_rows,

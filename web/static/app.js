@@ -489,19 +489,26 @@ let lastCandidateSelectedPlans = [];
 
 function _extractCandidateRow(plan, type) {
   const legs = plan.legs || [];
-  const first = legs[0] || {};
-  const second = legs.length > 1 ? legs[1] : null;
-  const bus1 = first.bus || {};
-  const bus2 = second ? second.bus || {} : null;
-  const transfer = first.transfer || null;
+  const busLegs = legs.filter((l) => l && (l.mode === "bus" || l.bus));
+  const metroLeg = legs.find((l) => l && (l.mode === "metro" || l.metro)) || null;
 
-  const routeLabel = bus2 ? `${bus1.route_id || ""} → ${bus2.route_id || ""}` : bus1.route_id || "";
+  const bus1 = busLegs.length > 0 ? busLegs[0].bus || {} : {};
+  const bus2 = busLegs.length > 1 ? busLegs[1].bus || {} : null;
+  const transfer = busLegs.length > 0 ? busLegs[0].transfer || null : null;
+  const metro = metroLeg ? metroLeg.metro || null : null;
+
+  let routeLabel = bus1.route_id || "";
+  if (bus2) routeLabel = `${bus1.route_id || ""} → ${bus2.route_id || ""}`;
+  else if (metro) routeLabel = `${bus1.route_id || ""} → metro`;
+
   const dirLabel = bus2 ? `${bus1.direction ?? ""}→${bus2.direction ?? ""}` : bus1.direction ?? "";
   const stopLabel = bus2 ? `${bus1.stop_id || ""} → ${bus2.stop_id || ""}` : bus1.stop_id || "";
 
   let to = "—";
   if (transfer?.to_mode === "metro") {
-    to = `metro:${transfer.to_station_name_zh || transfer.to_station_id || ""}`;
+    const from = transfer.to_station_name_zh || transfer.to_station_id || "";
+    const toStation = metro ? metro.to_station_name_zh || metro.to_station_id || "" : "";
+    to = toStation ? `metro:${from}→${toStation}` : `metro:${from}`;
   } else if (transfer?.to_mode === "bus") {
     to = `bus:${transfer.to_route_id || (bus2 ? bus2.route_id || "" : "")}`;
   }

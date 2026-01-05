@@ -148,7 +148,7 @@ Endpoints:
 Candidate types currently generated:
 - `bus_direct` (no transfers)
 - `bus_to_bus` (one bus transfer)
-- `bus_to_metro` (bus access leg to a metro station; partial commute placeholder)
+- `bus_to_metro` (bus to an entry station + metro to a destination-near station; metro segment is baseline-estimated)
 
 ## Project Layout (Layered)
 
