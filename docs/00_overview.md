@@ -98,6 +98,7 @@ uvicorn commute_reliability.api.main:app --reload
 
 - `docs/00_overview.md`：先看這份，理解整體架構與運作方式  
 - `docs/01_phase1_bootstrap.md`：從 Control Center 後端開始，理解「設定」與「背景工作」怎麼做  
+- `docs/02_phase2_api_bootstrap.md`：理解 FastAPI app 怎麼被組裝（app factory）與依賴怎麼注入（`app.state` / `deps.py`）  
 - 後續每一份 `docs/0X_phaseY_*.md` 都會對應一個模組/階段，逐步把系統建完整
 
 ---
@@ -112,4 +113,3 @@ uvicorn commute_reliability.api.main:app --reload
 
 3) **為什麼不用 Celery/Queue？**  
 MVP 先用 thread 做背景工作最省事、也最好教。等需求更明確、運行更重，再逐步升級。
-
